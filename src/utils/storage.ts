@@ -249,6 +249,9 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
     ruleSettings: {
       ...INITIAL_TALGOL_STATE.ruleSettings,
       ...(partial.ruleSettings ?? {}),
+      ultraBackspace:
+        partial.ruleSettings?.ultraBackspace ??
+        INITIAL_TALGOL_STATE.ruleSettings.ultraBackspace,
     },
     size: {
       ...INITIAL_TALGOL_STATE.size,

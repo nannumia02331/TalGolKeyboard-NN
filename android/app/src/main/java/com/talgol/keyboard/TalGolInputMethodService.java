@@ -71,15 +71,20 @@ public class TalGolInputMethodService extends InputMethodService {
         });
     }
 
+    private void sendShiftNavKey(InputConnection ic, int keyCode, int extraMeta) {
+        long now = SystemClock.uptimeMillis();
+        int shiftMeta = KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+        int combinedMeta = extraMeta | shiftMeta;
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, shiftMeta));
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, combinedMeta));
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, combinedMeta));
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0));
+    }
+
     private void sendNavKey(InputConnection ic, int keyCode, int extraMeta) {
         long now = SystemClock.uptimeMillis();
         if (selectionMode) {
-            int shiftMeta = KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-            int combinedMeta = extraMeta | shiftMeta;
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, shiftMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, combinedMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, combinedMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0));
+            sendShiftNavKey(ic, keyCode, extraMeta);
         } else if (extraMeta != 0) {
             ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, extraMeta));
             ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, extraMeta));
@@ -550,6 +555,9 @@ public class TalGolInputMethodService extends InputMethodService {
                     }
                     break;
                 }
+                case "Select left":
+                    sendShiftNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+                    break;
                 case "Left":
                     sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
                     break;

@@ -594,6 +594,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               onChange: (v: boolean) => updateSettings({ deskBarCursorGestureEnabled: v }),
             },
             {
+              label: 'Ultra Backspace',
+              checked: Boolean(ruleSettings.ultraBackspace),
+              onChange: (v: boolean) => updateRuleSettings({ ultraBackspace: v }),
+            },
+            {
               label: 'Repeat Backspace',
               checked: ruleSettings.repeatBackspaceHold,
               onChange: (v: boolean) => updateRuleSettings({ repeatBackspaceHold: v }),
@@ -608,6 +613,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <div className="text-sm font-semibold text-slate-900">{item.label}</div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={item.checked}
+                aria-label={item.label}
                 onClick={() => item.onChange(!item.checked)}
                 className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center shrink-0 ${
                   item.checked ? 'bg-teal-600 justify-end' : 'bg-slate-300 justify-start'

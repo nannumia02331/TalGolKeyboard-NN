@@ -46,6 +46,11 @@ import {
 } from 'lucide-react';
 import { computeBanglishDialogPlacement } from '../utils/dialogPositioning';
 import {
+  clampRepeatIntervalMs,
+  resolveBackspaceLongPressMode,
+  stepSelectionBackward,
+} from '../utils/ultraBackspace';
+import {
   DEFAULT_KEYBOARD_GESTURES,
   DEFAULT_NUMBER_ROW_KEYS,
   DEFAULT_PANDORA_ANIMATED_CONFIG,
@@ -1576,6 +1581,72 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       });
     });
   }, []);
+
+  const extendSelectionBackwardOneChar = useCallback((): boolean => {
+    const activeBanglishDraft = banglishAddDraftRef.current;
+    if (activeBanglishDraft) {
+      const field = banglishPanelActiveFieldRef.current;
+      const curVal = activeBanglishDraft[field];
+      const inp =
+        field === 'bangla' ? banglishPanelBnInputRef.current : banglishPanelEnInputRef.current;
+      const liveHead =
+        inp && inp.selectionDirection === 'backward'
+          ? inp.selectionStart ?? banglishDraftCursorRef.current
+          : inp?.selectionEnd ?? banglishDraftCursorRef.current;
+      const step = stepSelectionBackward(curVal, liveHead, banglishDraftAnchorRef.current);
+      if (!step.changed) return false;
+      banglishDraftAnchorRef.current = step.anchor;
+      banglishDraftCursorRef.current = step.cursor;
+      if (inp) {
+        isProgrammaticSelectionRef.current = true;
+        inp.focus({ preventScroll: true });
+        inp.setSelectionRange(step.start, step.end, step.direction);
+        requestAnimationFrame(() => {
+          isProgrammaticSelectionRef.current = false;
+        });
+      }
+      return true;
+    }
+
+    if (imeOnlyMode) {
+      const conn = getNativeImeConnection();
+      if (conn?.performEditAction) {
+        conn.performEditAction('Select left');
+        return true;
+      }
+      return false;
+    }
+
+    const curText = textRef.current;
+    const ta = textareaRef.current;
+    const liveHead = ta
+      ? ta.selectionDirection === 'backward'
+        ? ta.selectionStart ?? cursorRef.current
+        : ta.selectionEnd ?? cursorRef.current
+      : cursorRef.current;
+    const liveAnchor =
+      selectionAnchorRef.current ??
+      (ta && ta.selectionStart !== ta.selectionEnd
+        ? ta.selectionDirection === 'backward'
+          ? ta.selectionEnd
+          : ta.selectionStart
+        : null);
+    const step = stepSelectionBackward(curText, liveHead, liveAnchor);
+    if (!step.changed) return false;
+    selectionAnchorRef.current = step.anchor;
+    setSelectionAnchor(step.anchor);
+    cursorRef.current = step.cursor;
+    setCursor(step.cursor);
+    if (ta) {
+      isProgrammaticSelectionRef.current = true;
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(step.start, step.end, step.direction);
+      requestAnimationFrame(() => {
+        isProgrammaticSelectionRef.current = false;
+      });
+    }
+    return true;
+  }, [imeOnlyMode]);
 
   const moveCursorByStep = useCallback(
     (delta: -1 | 1) => {
@@ -3665,16 +3736,49 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }, armDelay);
     }
 
-    if (key.role === 'backspace' && (state.ruleSettings.repeatBackspaceHold || key.longPressRepeat)) {
-      const repeatMs = Math.max(20, Math.min(400, state.ruleSettings.repeatKeyDelayMs ?? 78));
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTriggeredRef.current = true;
-        backspaceRepeatRef.current = window.setInterval(() => {
-          deleteOneChar(false);
-          playKeySound(effectiveSound, state.customSounds, key.id, activeTheme.keyStyle.tapSoundId);
-        }, repeatMs);
-      }, state.ruleSettings.longPressDelayMs);
-      return;
+    if (key.role === 'backspace') {
+      const mode = resolveBackspaceLongPressMode({
+        ultraBackspace: Boolean(state.ruleSettings.ultraBackspace),
+        repeatBackspaceHold: state.ruleSettings.repeatBackspaceHold,
+        keyLongPressRepeat: key.longPressRepeat,
+      });
+      if (mode !== 'none') {
+        const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTriggeredRef.current = true;
+          if (mode === 'select') {
+            if (state.settings.hapticFeedback && typeof navigator !== 'undefined' && navigator.vibrate) {
+              try {
+                navigator.vibrate(14);
+              } catch {
+                // Ignore vibration errors in restricted browsers.
+              }
+            }
+            const firstExtended = extendSelectionBackwardOneChar();
+            setPopupKey({ id: key.id, label: '◀ Select' });
+            if (firstExtended) {
+              playKeySound(effectiveSound, state.customSounds, key.id, activeTheme.keyStyle.tapSoundId);
+              backspaceRepeatRef.current = window.setInterval(() => {
+                const extended = extendSelectionBackwardOneChar();
+                if (!extended) {
+                  if (backspaceRepeatRef.current !== null) {
+                    window.clearInterval(backspaceRepeatRef.current);
+                    backspaceRepeatRef.current = null;
+                  }
+                  return;
+                }
+                playKeySound(effectiveSound, state.customSounds, key.id, activeTheme.keyStyle.tapSoundId);
+              }, repeatMs);
+            }
+          } else {
+            backspaceRepeatRef.current = window.setInterval(() => {
+              deleteOneChar(false);
+              playKeySound(effectiveSound, state.customSounds, key.id, activeTheme.keyStyle.tapSoundId);
+            }, repeatMs);
+          }
+        }, state.ruleSettings.longPressDelayMs);
+        return;
+      }
     }
 
     const isShiftOnPress = shiftOnce || capsLock;
@@ -9068,17 +9172,45 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         }}
                       >
                         {/* Key Press Floating Popup Preview */}
-                        {popupKey?.id === key.id && (
+                        {popupKey?.id === key.id && (() => {
+                          const isWidePopupLabel = popupKey.label.length > 2;
+                          const alignRightPopup =
+                            isWidePopupLabel && key.role === 'backspace';
+                          const popupInlineStyle: React.CSSProperties = {
+                            ...popupCfg.inlineStyle,
+                            color:
+                              effectivePopupShape === 'comic_pop' ? '#111827' : '#FFFFFF',
+                            fontFamily: effectiveFontFamily,
+                            fontSize: isWidePopupLabel
+                              ? `${Math.max(11, Math.min(13, finalFont - 2))}px`
+                              : `${finalFont + 4}px`,
+                            fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 700,
+                            ...(isWidePopupLabel
+                              ? {
+                                  width: 'auto',
+                                  minWidth: 'fit-content',
+                                  height: 'auto',
+                                  minHeight: '30px',
+                                  paddingLeft: '10px',
+                                  paddingRight: '10px',
+                                  paddingTop: '4px',
+                                  paddingBottom: '4px',
+                                  borderRadius: '12px',
+                                  whiteSpace: 'nowrap',
+                                }
+                              : {}),
+                            ...(alignRightPopup
+                              ? {
+                                  left: 'auto',
+                                  right: '0px',
+                                  transform: 'none',
+                                }
+                              : {}),
+                          };
+                          return (
                           <div
                             className={`absolute ${popupCfg.positionClass} z-30 font-bold flex items-center justify-center pointer-events-none transition-transform overflow-visible ${popupCfg.shapeClass} ${getPopupAnimationClass(state.effect.popupAnimation)} animate-talgol-popup-motion-${state.effect.popupMotionPreset ?? 'scale_up'}`}
-                            style={{
-                              ...popupCfg.inlineStyle,
-                              color:
-                                effectivePopupShape === 'comic_pop' ? '#111827' : '#FFFFFF',
-                              fontFamily: effectiveFontFamily,
-                              fontSize: `${finalFont + 4}px`,
-                              fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 700,
-                            }}
+                            style={popupInlineStyle}
                           >
                             {state.effect.popupImageUrl && (
                               <span className="absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0">
@@ -9107,7 +9239,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                               {popupKey.label}
                             </span>
                           </div>
-                        )}
+                          );
+                        })()}
 
                         <button
                           type="button"
