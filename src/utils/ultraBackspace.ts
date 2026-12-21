@@ -4,6 +4,10 @@ export const MIN_REPEAT_INTERVAL_MS = 20;
 export const MAX_REPEAT_INTERVAL_MS = 400;
 export const DEFAULT_REPEAT_INTERVAL_MS = 78;
 
+export const MIN_ULTRA_BACKSPACE_INTERVAL_MS = 20;
+export const MAX_ULTRA_BACKSPACE_INTERVAL_MS = 400;
+export const DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS = 78;
+
 export interface SelectionStepResult {
   anchor: number;
   cursor: number;
@@ -22,6 +26,44 @@ export function clampRepeatIntervalMs(repeatKeyDelayMs?: number | null): number 
       ? repeatKeyDelayMs
       : DEFAULT_REPEAT_INTERVAL_MS;
   return Math.max(MIN_REPEAT_INTERVAL_MS, Math.min(MAX_REPEAT_INTERVAL_MS, Math.round(raw)));
+}
+
+/**
+ * Clamps the independent Ultra Backspace highlight step interval (ms).
+ * Intentionally decoupled from Repeat Key Timeframe (repeatKeyDelayMs).
+ */
+export function clampUltraBackspaceIntervalMs(ultraBackspaceSpeedMs?: number | null): number {
+  const raw =
+    typeof ultraBackspaceSpeedMs === 'number' && Number.isFinite(ultraBackspaceSpeedMs)
+      ? ultraBackspaceSpeedMs
+      : DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS;
+  return Math.max(
+    MIN_ULTRA_BACKSPACE_INTERVAL_MS,
+    Math.min(MAX_ULTRA_BACKSPACE_INTERVAL_MS, Math.round(raw))
+  );
+}
+
+/**
+ * Converts a 0..100 speed slider position (0 = slowest, 100 = fastest)
+ * into an exponential step interval in milliseconds (400 ms .. 20 ms).
+ */
+export function speedSliderToIntervalMs(sliderValue: number): number {
+  const clamped = Number.isFinite(sliderValue) ? Math.max(0, Math.min(100, sliderValue)) : 55;
+  const ratio = MIN_ULTRA_BACKSPACE_INTERVAL_MS / MAX_ULTRA_BACKSPACE_INTERVAL_MS;
+  return clampUltraBackspaceIntervalMs(
+    MAX_ULTRA_BACKSPACE_INTERVAL_MS * Math.pow(ratio, clamped / 100)
+  );
+}
+
+/**
+ * Converts a step interval in milliseconds (20 .. 400 ms)
+ * into a 0..100 speed slider position (0 = slowest, 100 = fastest).
+ */
+export function intervalMsToSpeedSlider(intervalMs?: number | null): number {
+  const clamped = clampUltraBackspaceIntervalMs(intervalMs);
+  const ratio = MIN_ULTRA_BACKSPACE_INTERVAL_MS / MAX_ULTRA_BACKSPACE_INTERVAL_MS;
+  const t = Math.log(clamped / MAX_ULTRA_BACKSPACE_INTERVAL_MS) / Math.log(ratio);
+  return Math.max(0, Math.min(100, Math.round(t * 100)));
 }
 
 /**

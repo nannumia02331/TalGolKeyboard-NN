@@ -2,10 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampRepeatIntervalMs,
+  clampUltraBackspaceIntervalMs,
   DEFAULT_REPEAT_INTERVAL_MS,
+  DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS,
+  intervalMsToSpeedSlider,
   MAX_REPEAT_INTERVAL_MS,
+  MAX_ULTRA_BACKSPACE_INTERVAL_MS,
   MIN_REPEAT_INTERVAL_MS,
+  MIN_ULTRA_BACKSPACE_INTERVAL_MS,
   resolveBackspaceLongPressMode,
+  speedSliderToIntervalMs,
   stepSelectionBackward,
 } from './ultraBackspace';
 
@@ -42,6 +48,31 @@ test('clampRepeatIntervalMs respects default and bounds', () => {
   assert.equal(clampRepeatIntervalMs(5), MIN_REPEAT_INTERVAL_MS);
   assert.equal(clampRepeatIntervalMs(999), MAX_REPEAT_INTERVAL_MS);
   assert.equal(clampRepeatIntervalMs(120.6), 121);
+});
+
+test('clampUltraBackspaceIntervalMs respects independent default and bounds', () => {
+  assert.equal(clampUltraBackspaceIntervalMs(undefined), DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.equal(clampUltraBackspaceIntervalMs(Number.NaN), DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.equal(clampUltraBackspaceIntervalMs(1), MIN_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.equal(clampUltraBackspaceIntervalMs(999), MAX_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.equal(clampUltraBackspaceIntervalMs(155.4), 155);
+});
+
+test('speedSliderToIntervalMs and intervalMsToSpeedSlider map higher slider values to faster intervals', () => {
+  assert.equal(speedSliderToIntervalMs(0), MAX_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.equal(speedSliderToIntervalMs(100), MIN_ULTRA_BACKSPACE_INTERVAL_MS);
+  assert.ok(speedSliderToIntervalMs(80) < speedSliderToIntervalMs(50));
+  assert.ok(speedSliderToIntervalMs(50) < speedSliderToIntervalMs(20));
+
+  assert.equal(intervalMsToSpeedSlider(MAX_ULTRA_BACKSPACE_INTERVAL_MS), 0);
+  assert.equal(intervalMsToSpeedSlider(MIN_ULTRA_BACKSPACE_INTERVAL_MS), 100);
+
+  // Round-trip accuracy across representative speeds
+  for (const ms of [20, 42, 78, 120, 220, 400]) {
+    const slider = intervalMsToSpeedSlider(ms);
+    const back = speedSliderToIntervalMs(slider);
+    assert.ok(Math.abs(back - ms) <= 6, `Expected round-trip for ${ms}ms to be close, got ${back}ms`);
+  }
 });
 
 test('stepSelectionBackward highlights one character at a time preserving anchor', () => {

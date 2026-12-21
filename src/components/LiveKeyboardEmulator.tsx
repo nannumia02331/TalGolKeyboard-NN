@@ -47,6 +47,7 @@ import {
 import { computeBanglishDialogPlacement } from '../utils/dialogPositioning';
 import {
   clampRepeatIntervalMs,
+  clampUltraBackspaceIntervalMs,
   resolveBackspaceLongPressMode,
   stepSelectionBackward,
 } from '../utils/ultraBackspace';
@@ -3743,7 +3744,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         keyLongPressRepeat: key.longPressRepeat,
       });
       if (mode !== 'none') {
-        const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
+        const repeatMs =
+          mode === 'select'
+            ? clampUltraBackspaceIntervalMs(state.ruleSettings.ultraBackspaceSpeedMs)
+            : clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
         longPressTimerRef.current = window.setTimeout(() => {
           longPressTriggeredRef.current = true;
           if (mode === 'select') {

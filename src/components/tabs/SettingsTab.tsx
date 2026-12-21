@@ -36,6 +36,11 @@ import {
   resolveLayoutIndicatorColor,
   spacebarActionToLongPressAction,
 } from '../../utils/languageLayoutSwitch';
+import {
+  clampUltraBackspaceIntervalMs,
+  intervalMsToSpeedSlider,
+  speedSliderToIntervalMs,
+} from '../../utils/ultraBackspace';
 
 interface SettingsTabProps {
   state: TalGolState;
@@ -608,23 +613,63 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               checked: ruleSettings.doubleTapShiftCapsLock,
               onChange: (v: boolean) => updateRuleSettings({ doubleTapShiftCapsLock: v }),
             },
-          ].map((item) => (
-            <div key={item.label} className="py-3 flex items-center justify-between gap-4">
-              <div className="text-sm font-semibold text-slate-900">{item.label}</div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={item.checked}
-                aria-label={item.label}
-                onClick={() => item.onChange(!item.checked)}
-                className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center shrink-0 ${
-                  item.checked ? 'bg-teal-600 justify-end' : 'bg-slate-300 justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
-              </button>
-            </div>
-          ))}
+          ].map((item) => {
+            const isUltraBackspaceRow = item.label === 'Ultra Backspace';
+            const ultraIntervalMs = clampUltraBackspaceIntervalMs(
+              ruleSettings.ultraBackspaceSpeedMs
+            );
+            const ultraSpeedSliderValue = intervalMsToSpeedSlider(ultraIntervalMs);
+            return (
+              <div key={item.label} className="py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-sm font-semibold text-slate-900">{item.label}</div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={item.checked}
+                    aria-label={item.label}
+                    onClick={() => item.onChange(!item.checked)}
+                    className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center shrink-0 ${
+                      item.checked ? 'bg-teal-600 justify-end' : 'bg-slate-300 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                  </button>
+                </div>
+                {isUltraBackspaceRow && item.checked && (
+                  <div
+                    className="mt-3 rounded-xl border border-teal-200 bg-teal-50/70 p-3 space-y-1.5"
+                    data-testid="ultra-backspace-speed-control"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-800">Selection Speed</span>
+                      <span className="font-mono-tabular font-bold text-teal-700">
+                        {ultraSpeedSliderValue}% · {ultraIntervalMs} ms/char
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Ultra Backspace Selection Speed"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={ultraSpeedSliderValue}
+                      onChange={(e) =>
+                        updateRuleSettings({
+                          ultraBackspaceSpeedMs: speedSliderToIntervalMs(Number(e.target.value)),
+                        })
+                      }
+                      className="w-full cursor-pointer accent-teal-600"
+                    />
+                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                      <span>Slow (400 ms)</span>
+                      <span>Fast (20 ms)</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
 
           {/* Spacebar Swipe Settings */}
           <div className="py-3 space-y-2.5" data-testid="spacebar-short-swipe-settings">

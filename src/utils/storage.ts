@@ -252,6 +252,11 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
       ultraBackspace:
         partial.ruleSettings?.ultraBackspace ??
         INITIAL_TALGOL_STATE.ruleSettings.ultraBackspace,
+      ultraBackspaceSpeedMs:
+        typeof partial.ruleSettings?.ultraBackspaceSpeedMs === 'number' &&
+        Number.isFinite(partial.ruleSettings.ultraBackspaceSpeedMs)
+          ? Math.max(20, Math.min(400, Math.round(partial.ruleSettings.ultraBackspaceSpeedMs)))
+          : INITIAL_TALGOL_STATE.ruleSettings.ultraBackspaceSpeedMs,
     },
     size: {
       ...INITIAL_TALGOL_STATE.size,

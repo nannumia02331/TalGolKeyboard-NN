@@ -263,6 +263,7 @@ export interface KeyRuleSettings {
   repeatKeyDelayMs?: number;
   doubleTapShiftCapsLock: boolean;
   ultraBackspace?: boolean;
+  ultraBackspaceSpeedMs?: number;
   repeatBackspaceHold: boolean;
 }
 

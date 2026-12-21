@@ -2803,6 +2803,7 @@ export const INITIAL_TALGOL_STATE: TalGolState = {
     repeatKeyDelayMs: 78,
     doubleTapShiftCapsLock: true,
     ultraBackspace: false,
+    ultraBackspaceSpeedMs: 78,
     repeatBackspaceHold: true,
   },
   themes: READY_THEMES,
