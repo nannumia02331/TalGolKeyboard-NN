@@ -2151,10 +2151,6 @@
     grid-template-columns: 126px 22px 1fr 84px;
   }
 
-  .grid-cols-\[minmax\(0\,1fr\)_auto_minmax\(0\,1fr\)\] {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  }
-
   .flex-col {
     flex-direction: column;
   }
@@ -10442,11 +10438,6 @@
 
   .shadow-\[0_10px_28px_rgba\(30\,58\,138\,0\.22\)\] {
     --tw-shadow: 0 10px 28px var(--tw-shadow-color, #1e3a8a38);
-    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
-  }
-
-  .shadow-\[0_12px_32px_rgba\(15\,23\,42\,0\.22\)\] {
-    --tw-shadow: 0 12px 32px var(--tw-shadow-color, #0f172a38);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 

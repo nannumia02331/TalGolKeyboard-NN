@@ -24,6 +24,7 @@ import {
   resolveLayoutTypeOption,
 } from '../../utils/layoutStudioLogic';
 import { ExtraRowsSettingsSection } from './ExtraRowsSettingsSection';
+import { ShortcutsSettingsSection } from './ShortcutsSettingsSection';
 import { KeyboardGestureSection } from './KeyboardGestureSection';
 import { SuggestionBarOrderAndEmojiSection } from './SuggestionBarOrderAndEmojiSection';
 import { TransitionSettingsSection } from './TransitionSettingsSection';
@@ -42,6 +43,7 @@ interface SettingsTabProps {
   onUpdateState: (updater: (prev: TalGolState) => TalGolState) => void;
   onOpenIntroWizard: () => void;
   onResetAll: () => void;
+  shortcutsFocusNonce?: number;
 }
 
 type SettingsSectionId =
@@ -191,6 +193,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onUpdateState,
   onOpenIntroWizard,
   onResetAll,
+  shortcutsFocusNonce,
 }) => {
   const { settings, ruleSettings } = state;
 
@@ -1045,6 +1048,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
       {/* Extra Rows: Number Row & Text Editing Tools Row */}
       <ExtraRowsSettingsSection state={state} onUpdateState={onUpdateState} />
+
+      {/* Text Shortcuts Section (Default hidden) */}
+      <ShortcutsSettingsSection
+        state={state}
+        onUpdateState={onUpdateState}
+        focusNonce={shortcutsFocusNonce}
+      />
 
       {/* Keyboard Gesture (4-Direction Swipe Functions per Key) */}
       <KeyboardGestureSection state={state} onUpdateState={onUpdateState} />

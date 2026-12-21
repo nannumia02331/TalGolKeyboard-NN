@@ -89,6 +89,7 @@ export default function App() {
     )
   );
   const [selectedKeyForSizing, setSelectedKeyForSizing] = useState<string | null>(null);
+  const [shortcutsFocusNonce, setShortcutsFocusNonce] = useState(0);
   const [mobileShowPreview, setMobileShowPreview] = useState(false);
   const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
@@ -559,6 +560,7 @@ export default function App() {
                 onUpdateState={handleUpdateState}
                 onOpenIntroWizard={() => setShowIntro(true)}
                 onResetAll={handleResetAll}
+                shortcutsFocusNonce={shortcutsFocusNonce}
               />
             )}
             {activeTab === 'layout_studio' && (
@@ -631,6 +633,11 @@ export default function App() {
                 onNavigateTab={(tab) => {
                   setActiveTab(tab);
                   setMobileShowPreview(false);
+                }}
+                onOpenShortcutsSettings={() => {
+                  setActiveTab('settings');
+                  setMobileShowPreview(false);
+                  setShortcutsFocusNonce((n) => n + 1);
                 }}
                 onUpdateState={handleUpdateState}
                 selectedKeyForSizing={

@@ -208,6 +208,23 @@ public class TalGolInputMethodService extends InputMethodService {
             }
         });
 
+        imeWebView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int newH = bottom - top;
+            int oldH = oldBottom - oldTop;
+            int newW = right - left;
+            int oldW = oldRight - oldLeft;
+            if ((newH != oldH || newW != oldW) && (overlayPanelActive || floatingActive)) {
+                mainHandler.post(() -> {
+                    if (imeWebView != null && (overlayPanelActive || floatingActive)) {
+                        imeWebView.evaluateJavascript(
+                                "window.__talgolSyncOverlayBounds && window.__talgolSyncOverlayBounds();",
+                                null
+                        );
+                    }
+                });
+            }
+        });
+
         imeWebView.loadUrl(LocalAssetHelper.IME_URL);
         return imeWebView;
     }
@@ -823,41 +840,57 @@ public class TalGolInputMethodService extends InputMethodService {
 
                 boolean boundsChanged = false;
                 if (active) {
-                    int[] loc = new int[2];
-                    imeWebView.getLocationInWindow(loc);
-                    float density = getResources().getDisplayMetrics().density;
-                    float scaleX = (viewportW > 0 && imeWebView.getWidth() > 0)
-                            ? (imeWebView.getWidth() / viewportW)
-                            : density;
-                    float scaleY = (viewportH > 0 && imeWebView.getHeight() > 0)
-                            ? (imeWebView.getHeight() / viewportH)
-                            : density;
+                    int decorHeight = getResources().getDisplayMetrics().heightPixels;
+                    if (getWindow() != null && getWindow().getWindow() != null) {
+                        int h = getWindow().getWindow().getDecorView().getHeight();
+                        if (h > 0) decorHeight = h;
+                    }
+                    // Skip computing rects from a stale pre-expansion docked WebView height;
+                    // the OnLayoutChangeListener re-syncs exact bounds right after MATCH_PARENT applies.
+                    boolean expandingFromDocked = modeChanged && imeWebView.getHeight() < decorHeight - 24;
+                    if (!expandingFromDocked) {
+                        int[] loc = new int[2];
+                        imeWebView.getLocationInWindow(loc);
+                        float density = getResources().getDisplayMetrics().density;
+                        float scaleX = (viewportW > 0 && imeWebView.getWidth() > 0)
+                                ? (imeWebView.getWidth() / viewportW)
+                                : density;
+                        float scaleY = (viewportH > 0 && imeWebView.getHeight() > 0)
+                                ? (imeWebView.getHeight() / viewportH)
+                                : density;
 
-                    if (kbRightCss > kbLeftCss && kbBottomCss > kbTopCss) {
-                        overlayKbRect.set(
-                                loc[0] + Math.round(kbLeftCss * scaleX),
-                                loc[1] + Math.round(kbTopCss * scaleY),
-                                loc[0] + Math.round(kbRightCss * scaleX),
-                                loc[1] + Math.round(kbBottomCss * scaleY)
-                        );
-                    } else {
+                        if (kbRightCss > kbLeftCss && kbBottomCss > kbTopCss) {
+                            overlayKbRect.set(
+                                    loc[0] + Math.round(kbLeftCss * scaleX),
+                                    loc[1] + Math.round(kbTopCss * scaleY),
+                                    loc[0] + Math.round(kbRightCss * scaleX),
+                                    loc[1] + Math.round(kbBottomCss * scaleY)
+                            );
+                        } else {
+                            overlayKbRect.setEmpty();
+                        }
+
+                        if (panelRightCss > panelLeftCss && panelBottomCss > panelTopCss) {
+                            overlayPanelRect.set(
+                                    loc[0] + Math.round(panelLeftCss * scaleX),
+                                    loc[1] + Math.round(panelTopCss * scaleY),
+                                    loc[0] + Math.round(panelRightCss * scaleX),
+                                    loc[1] + Math.round(panelBottomCss * scaleY)
+                            );
+                        } else {
+                            overlayPanelRect.setEmpty();
+                        }
+
+                        if (!overlayKbRect.equals(prevOverlayKbRect) || !overlayPanelRect.equals(prevOverlayPanelRect)) {
+                            prevOverlayKbRect.set(overlayKbRect);
+                            prevOverlayPanelRect.set(overlayPanelRect);
+                            boundsChanged = true;
+                        }
+                    } else if (!overlayKbRect.isEmpty() || !overlayPanelRect.isEmpty()) {
                         overlayKbRect.setEmpty();
-                    }
-
-                    if (panelRightCss > panelLeftCss && panelBottomCss > panelTopCss) {
-                        overlayPanelRect.set(
-                                loc[0] + Math.round(panelLeftCss * scaleX),
-                                loc[1] + Math.round(panelTopCss * scaleY),
-                                loc[0] + Math.round(panelRightCss * scaleX),
-                                loc[1] + Math.round(panelBottomCss * scaleY)
-                        );
-                    } else {
                         overlayPanelRect.setEmpty();
-                    }
-
-                    if (!overlayKbRect.equals(prevOverlayKbRect) || !overlayPanelRect.equals(prevOverlayPanelRect)) {
-                        prevOverlayKbRect.set(overlayKbRect);
-                        prevOverlayPanelRect.set(overlayPanelRect);
+                        prevOverlayKbRect.setEmpty();
+                        prevOverlayPanelRect.setEmpty();
                         boundsChanged = true;
                     }
                 } else {
@@ -872,6 +905,10 @@ public class TalGolInputMethodService extends InputMethodService {
 
                 if (modeChanged || boundsChanged) {
                     imeWebView.requestLayout();
+                    View root = imeWebView.getRootView();
+                    if (root != null) {
+                        root.requestLayout();
+                    }
                 }
             });
         }

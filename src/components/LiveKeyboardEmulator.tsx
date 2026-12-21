@@ -29,6 +29,7 @@ import {
   Palette,
   PenTool,
   Phone,
+  Plus,
   Redo2,
   RotateCcw,
   Search,
@@ -43,6 +44,10 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import {
+  computeBanglishDialogPlacement,
+  computeRankBoostDialogCenterY,
+} from '../utils/dialogPositioning';
 import {
   DEFAULT_KEYBOARD_GESTURES,
   DEFAULT_NUMBER_ROW_KEYS,
@@ -267,6 +272,7 @@ interface LiveKeyboardEmulatorProps {
   activePreviewLayoutId?: string;
   onChangeActivePreviewLayout?: (layoutId: string) => void;
   onNavigateTab: (tab: HomeTab) => void;
+  onOpenShortcutsSettings?: () => void;
   onUpdateState: (updater: (prev: TalGolState) => TalGolState) => void;
   selectedKeyForSizing?: string | null;
   onSelectKeyForSizing?: (keyId: string) => void;
@@ -379,6 +385,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   activePreviewLayoutId,
   onChangeActivePreviewLayout,
   onNavigateTab,
+  onOpenShortcutsSettings,
   onUpdateState,
   selectedKeyForSizing,
   onSelectKeyForSizing,
@@ -4642,35 +4649,26 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             </div>
           )}
           {(() => {
-            const kbBottomOffset = imeOnlyMode
-              ? Math.max(260, (keyboardBoxRef.current?.offsetHeight ?? 316) + 12)
-              : 0;
+            const kbRect = keyboardBoxRef.current?.getBoundingClientRect();
+            const kbTop = kbRect ? kbRect.top : null;
+            const kbHeight = keyboardBoxRef.current?.offsetHeight ?? null;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
 
-            const banglishKbBottomOffset = (() => {
-              if (imeOnlyMode) return kbBottomOffset;
-              if (typeof window === 'undefined' || !keyboardBoxRef.current) return 0;
-              const kbRect = keyboardBoxRef.current.getBoundingClientRect();
-              if (kbRect.top <= 180 || kbRect.top >= window.innerHeight) return 0;
-              return Math.max(
-                0,
-                Math.min(window.innerHeight - kbRect.top + 8, window.innerHeight - 270)
-              );
-            })();
+            const banglishPlacement = computeBanglishDialogPlacement(
+              vh,
+              kbTop,
+              imeOnlyMode ? 6 : 8,
+              12
+            );
 
             const banglishDialogNode = banglishAddDraft ? (
               <div
                 onClick={() => setBanglishAddDraft(null)}
                 onPointerDown={(e) => e.stopPropagation()}
-                style={
-                  banglishKbBottomOffset > 0
-                    ? { paddingBottom: `${banglishKbBottomOffset}px`, paddingTop: '10px' }
-                    : undefined
-                }
-                className={`fixed inset-0 z-[120] flex items-center justify-center px-3.5 ${
-                  banglishKbBottomOffset > 0
-                    ? 'bg-slate-900/20 pointer-events-none'
-                    : 'bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto'
-                }`}
+                style={{
+                  paddingTop: `${banglishPlacement.topPadding}px`,
+                }}
+                className="fixed inset-x-0 top-0 z-[120] flex items-start justify-center px-3.5 pointer-events-none"
               >
                 <div
                   ref={banglishPanelRef}
@@ -4680,7 +4678,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                   data-testid="banglish-directory-panel"
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="pointer-events-auto w-full max-w-[340px] max-h-[calc(100vh-16px)] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
+                  style={{
+                    maxHeight: `${banglishPlacement.maxHeight}px`,
+                  }}
+                  className="pointer-events-auto w-full max-w-[340px] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
                 >
                   <div className="flex items-start justify-between gap-2 px-4 py-2.5 border-b border-slate-100 bg-gradient-to-r from-teal-50/80 to-white">
                     <div className="flex items-start gap-2.5 min-w-0">
@@ -4849,20 +4850,19 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               </div>
             ) : null;
 
+            const rankCenterY = computeRankBoostDialogCenterY(
+              vh,
+              kbTop,
+              kbHeight,
+              230,
+              12
+            );
+
             const rankBoostDialogNode = pendingRankBoost ? (
               <div
                 onClick={() => setPendingRankBoost(null)}
                 onPointerDown={(e) => e.stopPropagation()}
-                style={
-                  imeOnlyMode
-                    ? { paddingBottom: `${kbBottomOffset}px`, paddingTop: '12px' }
-                    : undefined
-                }
-                className={`fixed inset-0 z-[125] flex items-center justify-center px-3.5 ${
-                  imeOnlyMode
-                    ? 'bg-slate-900/35 pointer-events-none'
-                    : 'bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto'
-                }`}
+                className="fixed inset-0 z-[125] pointer-events-none"
               >
                 <div
                   ref={rankBoostDialogRef}
@@ -4872,7 +4872,13 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                   data-testid="rank-boost-dialog"
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="pointer-events-auto w-full max-w-[330px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+                  style={{
+                    position: 'fixed',
+                    left: '50%',
+                    top: `${rankCenterY}px`,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className="pointer-events-auto w-[calc(100%-28px)] max-w-[330px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
                 >
                   <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 to-white">
                     <div className="flex items-start gap-2.5 min-w-0">
@@ -8195,45 +8201,80 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     )}
 
                     {activeSubPanel === 'shortcuts' && (
-                      <div className="space-y-2 pb-1">
-                        {state.textShortcuts.length === 0 ? (
-                          <div
-                            style={themedCardStyle}
-                            className="px-3 py-5 text-center text-xs font-medium opacity-85"
-                          >
-                            কোনো শর্টকাট যুক্ত করা নেই
-                          </div>
-                        ) : (
-                          state.textShortcuts.map((sc) => (
-                            <button
-                              key={sc.id}
-                              type="button"
-                              onClick={() => {
-                                insertStringAtCursor(sc.expansion + ' ');
-                                setActiveSubPanel('none');
-                              }}
+                      <div className="flex flex-col h-full space-y-2 pb-1">
+                        <div
+                          data-testid="shortcuts-panel-list"
+                          className="flex-1 min-h-0 max-h-[165px] sm:max-h-[200px] overflow-y-auto overscroll-y-contain touch-pan-y space-y-2 pr-1 thin-scrollbar"
+                          style={{ WebkitOverflowScrolling: 'touch' }}
+                        >
+                          {state.textShortcuts.length === 0 ? (
+                            <div
                               style={themedCardStyle}
-                              className="w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2.5 hover:brightness-105 active:scale-[0.99] transition-transform"
+                              className="px-3 py-5 text-center text-xs font-medium opacity-85"
                             >
-                              <span
-                                className="font-mono-tabular px-2 py-0.5 text-[11px] font-bold shrink-0"
-                                style={{
-                                  backgroundColor: activeTheme.accentColor,
-                                  color: activeAccentText,
-                                  borderRadius: `${Math.max(4, Math.min(8, panelRadius - 2))}px`,
+                              কোনো শর্টকাট যুক্ত করা নেই
+                            </div>
+                          ) : (
+                            state.textShortcuts.map((sc) => (
+                              <button
+                                key={sc.id}
+                                type="button"
+                                data-testid={`shortcut-chip-${sc.trigger}`}
+                                onClick={() => {
+                                  insertStringAtCursor(sc.expansion + ' ');
+                                  setActiveSubPanel('none');
                                 }}
+                                style={themedCardStyle}
+                                className="w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2.5 hover:brightness-105 active:scale-[0.99] transition-transform"
                               >
-                                {sc.trigger}
-                              </span>
-                              <span className="truncate font-medium">{sc.expansion}</span>
-                            </button>
-                          ))
-                        )}
+                                <span
+                                  className="font-mono-tabular px-2 py-0.5 text-[11px] font-bold shrink-0"
+                                  style={{
+                                    backgroundColor: activeTheme.accentColor,
+                                    color: activeAccentText,
+                                    borderRadius: `${Math.max(4, Math.min(8, panelRadius - 2))}px`,
+                                  }}
+                                >
+                                  {sc.trigger}
+                                </span>
+                                <span className="truncate font-medium">{sc.expansion}</span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+
+                        {/* Bottom Add button navigating to Settings Tab Shortcuts section */}
+                        <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 shrink-0">
+                          <span className="text-[10px] opacity-75 truncate">
+                            শর্টকাট যোগ ও এডিট করতে সেটিংস খুলুন
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="shortcuts-panel-add-btn"
+                            onClick={() => {
+                              setActiveSubPanel('none');
+                              if (onOpenShortcutsSettings) {
+                                onOpenShortcutsSettings();
+                              } else {
+                                onNavigateTab('settings');
+                              }
+                            }}
+                            style={{
+                              backgroundColor: activeTheme.accentColor,
+                              color: activeAccentText,
+                              borderRadius: `${Math.max(6, Math.min(10, panelRadius - 2))}px`,
+                            }}
+                            className="px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 shadow-sm hover:brightness-105 active:scale-95 transition-all cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5 stroke-[2.6]" />
+                            <span>Add</span>
+                          </button>
+                        </div>
                       </div>
                     )}
 
                     {activeSubPanel === 'layout_picker' && (
-                      <div className="space-y-1.5 pb-1">
+                      <div className="space-y-2 pb-2 px-3 sm:px-6 md:px-8">
                         {layoutPickerReorderMode && (
                           <div className="text-[10px] opacity-80 px-0.5 flex items-center justify-between font-semibold">
                             <span>ড্র্যাগ করে লেআউট সাজান</span>
@@ -8244,7 +8285,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         )}
                         <div
                           data-testid="layout-picker-grid"
-                          className="grid grid-cols-2 gap-2 select-none"
+                          className="grid grid-cols-2 gap-2.5 sm:gap-3.5 select-none"
                         >
                           {state.layouts.map((lay) => {
                             const isCurrent = lay.id === activeLayout.id;

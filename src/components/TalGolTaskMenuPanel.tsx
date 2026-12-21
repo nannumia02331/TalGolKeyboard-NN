@@ -12,6 +12,7 @@ export type TaskMenuActionId =
   | 'numpad'
   | 'edit'
   | 'clipboard'
+  | 'shortcuts'
   | 'ai'
   | 'symbol'
   | 'calculator'
@@ -35,7 +36,7 @@ interface TalGolTaskMenuPanelProps {
   onSelectLayout: (
     cat: 'numpad' | 'numpadBengali' | 'symbol' | 'symbol2' | 'calculator' | 'edit' | 'edit2'
   ) => void;
-  onOpenSubPanel: (panel: 'clipboard' | 'ai_studio') => void;
+  onOpenSubPanel: (panel: 'clipboard' | 'ai_studio' | 'shortcuts') => void;
   onNavigateTab: (tab: HomeTab) => void;
   onClose: () => void;
 }
@@ -102,6 +103,19 @@ const ClipboardStickerSvg = () => (
     <rect x="12.5" y="12" width="11" height="2.4" rx="1.2" fill="#60A5FA" />
     <rect x="12.5" y="16.5" width="11" height="2.4" rx="1.2" fill="#3B82F6" />
     <rect x="12.5" y="21" width="7" height="2.4" rx="1.2" fill="#93C5FD" />
+  </svg>
+);
+
+const ShortcutsStickerSvg = () => (
+  <svg viewBox="0 0 36 32" className="w-8 h-7 shrink-0" fill="none">
+    <rect x="3" y="3" width="30" height="26" rx="7" fill="#F59E0B" stroke="#0F172A" strokeWidth="1.7" />
+    <path
+      d="M20.5 5.5L9.5 18h7.5l-1.5 8.5L26.5 14H19l1.5-8.5z"
+      fill="#FEF08A"
+      stroke="#0F172A"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
   </svg>
 );
 
@@ -350,6 +364,7 @@ const TASK_ITEMS: TaskItemConfig[] = [
   { id: 'numpad', label: 'Numpad', ...SKY, icon: <NumpadStickerSvg /> },
   { id: 'edit', label: 'Edit', ...PINK, icon: <PencilStickerSvg /> },
   { id: 'clipboard', label: 'Clipboard', ...LIME, icon: <ClipboardStickerSvg /> },
+  { id: 'shortcuts', label: 'Shortcuts', ...ORANGE, icon: <ShortcutsStickerSvg /> },
   { id: 'ai', label: 'AI', ...PURPLE, icon: <AiChipStickerSvg /> },
   { id: 'symbol', label: 'Symbol', ...ORANGE, icon: <SymbolStickerSvg /> },
   { id: 'calculator', label: 'Calculator', ...MINT, icon: <CalcStickerSvg /> },
@@ -605,6 +620,9 @@ export const TalGolTaskMenuPanel: React.FC<TalGolTaskMenuPanelProps> = ({
         return;
       case 'clipboard':
         onOpenSubPanel('clipboard');
+        return;
+      case 'shortcuts':
+        onOpenSubPanel('shortcuts');
         return;
       case 'ai':
         onOpenSubPanel('ai_studio');

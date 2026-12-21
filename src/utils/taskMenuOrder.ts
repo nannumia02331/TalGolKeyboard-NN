@@ -2,6 +2,7 @@ export const DEFAULT_TASK_MENU_ORDER: string[] = [
   'numpad',
   'edit',
   'clipboard',
+  'shortcuts',
   'ai',
   'symbol',
   'calculator',

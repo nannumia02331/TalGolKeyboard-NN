@@ -59978,7 +59978,13 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 	]);
 	(0, import_react.useEffect)(() => {
 		if (!imeOnlyMode) return;
+		const syncCallback = () => {
+			requestAnimationFrame(() => syncFloatingToAndroid());
+		};
+		const w = window;
+		w.__talgolSyncOverlayBounds = syncCallback;
 		const id = requestAnimationFrame(() => syncFloatingToAndroid());
+		const followUpTimer = banglishAddDraftRef.current || pendingRankBoostRef.current ? window.setTimeout(() => syncFloatingToAndroid(), 90) : null;
 		const onResize = () => requestAnimationFrame(() => syncFloatingToAndroid());
 		window.addEventListener("resize", onResize);
 		const box = keyboardBoxRef.current;
@@ -59993,6 +59999,8 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		}
 		return () => {
 			cancelAnimationFrame(id);
+			if (followUpTimer !== null) window.clearTimeout(followUpTimer);
+			if (w.__talgolSyncOverlayBounds === syncCallback) delete w.__talgolSyncOverlayBounds;
 			window.removeEventListener("resize", onResize);
 			ro?.disconnect();
 		};
@@ -61922,11 +61930,17 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 																		background: "transparent",
 																		borderColor: "transparent",
 																		color: "#0B192C",
+																		WebkitTouchCallout: "none",
+																		WebkitUserSelect: "none",
+																		userSelect: "none",
 																		...wordFontFamily ? { fontFamily: wordFontFamily } : {},
 																		...customSugFontSize ? { fontSize: `${customSugFontSize}px` } : {},
 																		animationDelay: entranceAnimClass ? `${Math.min(5, sIdx) * 28}ms` : void 0
 																	} : {
 																		...isPrimary ? sugVisuals.primaryChipStyle : sugVisuals.chipBaseStyle,
+																		WebkitTouchCallout: "none",
+																		WebkitUserSelect: "none",
+																		userSelect: "none",
 																		...dynColor && !isPrimary ? {
 																			borderColor: `${dynColor}88`,
 																			boxShadow: `0 2px 8px ${dynColor}26`
