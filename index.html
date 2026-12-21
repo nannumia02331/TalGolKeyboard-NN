@@ -29,8 +29,10 @@
       try {
         if (new URLSearchParams(window.location.search).get('mode') === 'ime') {
           document.documentElement.style.background = 'transparent';
+          document.documentElement.style.overflow = 'hidden';
           document.body.classList.remove('bg-slate-50');
           document.body.style.background = 'transparent';
+          document.body.style.overflow = 'hidden';
         }
       } catch (e) {}
     </script>

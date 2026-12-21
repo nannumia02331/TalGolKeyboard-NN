@@ -12,18 +12,18 @@ export function computeBanglishDialogPlacement(
   viewportHeight: number,
   keyboardTop: number | null,
   minTopPadding = 12,
-  gapAboveKeyboard = 14,
-  dialogHeight = 132
+  gapAboveKeyboard = 24,
+  dialogHeight = 148
 ): BanglishDialogPlacement {
   const safeVh = Math.max(240, viewportHeight);
-  const safeDialogH = Math.max(80, dialogHeight);
+  const safeDialogH = Math.max(100, dialogHeight);
   const safeMinTop = Math.max(0, minTopPadding);
-  const desiredTop = Math.round(safeVh * 0.45 - safeDialogH / 2);
+  const desiredTop = Math.round(safeVh * 0.34 - safeDialogH / 2);
 
   if (keyboardTop !== null && Number.isFinite(keyboardTop) && keyboardTop > safeMinTop + 60) {
     const maxTopAboveKeyboard = Math.floor(keyboardTop - safeDialogH - gapAboveKeyboard);
     const clampedTop = Math.max(safeMinTop, Math.min(desiredTop, maxTopAboveKeyboard));
-    const maxAvailableHeight = Math.max(100, Math.floor(keyboardTop - clampedTop - gapAboveKeyboard));
+    const maxAvailableHeight = Math.max(148, Math.floor(keyboardTop - clampedTop - gapAboveKeyboard));
     return {
       topPadding: clampedTop,
       maxHeight: maxAvailableHeight,
@@ -36,7 +36,7 @@ export function computeBanglishDialogPlacement(
   );
   return {
     topPadding: clampedTop,
-    maxHeight: Math.max(140, Math.floor(safeVh - clampedTop - safeMinTop)),
+    maxHeight: Math.max(156, Math.floor(safeVh - clampedTop - safeMinTop)),
   };
 }
 

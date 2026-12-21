@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -642,6 +642,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const banglishPanelBnInputRef = useRef<HTMLInputElement | null>(null);
   const banglishPanelEnInputRef = useRef<HTMLInputElement | null>(null);
   const banglishPanelRef = useRef<HTMLDivElement | null>(null);
+  const [banglishDockedReady, setBanglishDockedReady] = useState(false);
   const [pendingRankBoost, setPendingRankBoost] = useState<{
     word: string;
     query: string;
@@ -4012,12 +4013,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       if (!keyboardHidden && !state.settings.floatingMode && box) {
         const extraBar = resizeInlineOpen ? 128 : 0;
         conn.setDockedHeight?.(box.offsetHeight + extraBar, window.innerHeight);
-        if (banglishOpen) {
-          const measuredPanelH = panel ? Math.ceil(panel.offsetHeight) + 20 : 156;
-          conn.setDockedDialogOverlayHeight?.(true, Math.max(124, measuredPanelH));
-        } else {
-          conn.setDockedDialogOverlayHeight?.(false, 0);
-        }
+        conn.setDockedDialogOverlayHeight?.(banglishOpen, banglishOpen ? 192 : 0);
       } else {
         conn.setDockedDialogOverlayHeight?.(false, 0);
       }
@@ -4051,31 +4047,76 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     );
   }, [imeOnlyMode, state.settings.floatingMode, keyboardHidden, resizeInlineOpen]);
 
+  useLayoutEffect(() => {
+    if (!imeOnlyMode) return;
+    syncFloatingToAndroid();
+  }, [imeOnlyMode, banglishAddDraft, keyboardHidden, state.settings.floatingMode, syncFloatingToAndroid]);
+
+  useLayoutEffect(() => {
+    const banglishOpen = Boolean(banglishAddDraft);
+    if (!banglishOpen) {
+      setBanglishDockedReady(false);
+      return;
+    }
+    if (!imeOnlyMode || state.settings.floatingMode) {
+      setBanglishDockedReady(true);
+      return;
+    }
+    const conn = getNativeImeConnection();
+    const boxH = keyboardBoxRef.current?.offsetHeight ?? 260;
+    if (!conn?.setDockedDialogOverlayHeight || window.innerHeight >= boxH + 120) {
+      setBanglishDockedReady(true);
+      return;
+    }
+    setBanglishDockedReady(false);
+    const checkReady = () => {
+      const currentBoxH = keyboardBoxRef.current?.offsetHeight ?? 260;
+      if (window.innerHeight >= currentBoxH + 120) {
+        setBanglishDockedReady(true);
+      }
+    };
+    window.addEventListener('resize', checkReady);
+    const fallbackId = window.setTimeout(() => setBanglishDockedReady(true), 110);
+    return () => {
+      window.removeEventListener('resize', checkReady);
+      window.clearTimeout(fallbackId);
+    };
+  }, [imeOnlyMode, state.settings.floatingMode, banglishAddDraft]);
+
+  const banglishDraftOpen = Boolean(banglishAddDraft);
+  useEffect(() => {
+    if (!banglishDraftOpen) return;
+    if (imeOnlyMode && !state.settings.floatingMode && !banglishDockedReady) return;
+    if (banglishPanelActiveFieldRef.current !== 'bangla') return;
+    const id = requestAnimationFrame(() => {
+      banglishPanelBnInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [banglishDraftOpen, banglishDockedReady, imeOnlyMode, state.settings.floatingMode]);
+
   useEffect(() => {
     if (!imeOnlyMode) return;
     const syncAndRefresh = () => {
-      if (banglishAddDraftRef.current || pendingRankBoostRef.current) {
+      if (state.settings.floatingMode && banglishAddDraftRef.current) {
         setImeViewportTick((t) => t + 1);
       }
       requestAnimationFrame(() => syncFloatingToAndroid());
     };
     window.__talgolSyncOverlayBounds = syncAndRefresh;
     const id = requestAnimationFrame(() => syncFloatingToAndroid());
-    const t1 =
-      banglishAddDraftRef.current || pendingRankBoostRef.current
-        ? window.setTimeout(() => syncAndRefresh(), 60)
-        : null;
-    const t2 =
-      banglishAddDraftRef.current || pendingRankBoostRef.current
-        ? window.setTimeout(() => syncFloatingToAndroid(), 180)
-        : null;
+    const needFloatingSyncTimers =
+      state.settings.floatingMode && Boolean(banglishAddDraftRef.current);
+    const t1 = needFloatingSyncTimers
+      ? window.setTimeout(() => syncAndRefresh(), 60)
+      : null;
+    const t2 = needFloatingSyncTimers
+      ? window.setTimeout(() => syncFloatingToAndroid(), 180)
+      : null;
     const onResize = () => syncAndRefresh();
     window.addEventListener('resize', onResize);
     const box = keyboardBoxRef.current;
-    const panel = banglishAddDraftRef.current
+    const panel = state.settings.floatingMode && banglishAddDraftRef.current
       ? banglishPanelRef.current
-      : pendingRankBoostRef.current
-      ? rankBoostDialogRef.current
       : null;
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -4103,6 +4144,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     pendingRankBoost,
     activeLayout.id,
     effectiveSize,
+    state.settings.floatingMode,
     state.settings.showSuggestionBar,
     state.settings.showNumberRow,
     state.settings.showTextEditingRow,
@@ -4660,8 +4702,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               vh,
               kbTop,
               12,
-              14,
-              132
+              24,
+              148
             );
             const renderBanglishDockedAboveKb = imeOnlyMode && !state.settings.floatingMode;
 
@@ -4679,10 +4721,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                 data-testid="banglish-directory-panel"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  maxHeight: `${Math.min(180, banglishPlacement.maxHeight)}px`,
-                }}
-                className="pointer-events-auto w-full max-w-[368px] rounded-2xl bg-white/95 backdrop-blur-md border border-teal-400/80 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.35)] overflow-hidden"
+                style={
+                  renderBanglishDockedAboveKb
+                    ? undefined
+                    : { maxHeight: `${Math.min(220, Math.max(152, banglishPlacement.maxHeight))}px` }
+                }
+                className="shrink-0 pointer-events-auto w-full max-w-[368px] rounded-2xl bg-white border border-teal-400/80 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.35)] overflow-hidden"
               >
                 <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-500 text-white">
                   <h3 className="text-[12px] font-bold tracking-wide leading-tight">
@@ -4744,7 +4788,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           );
                         }}
                         placeholder="e.g. gch"
-                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none transition-all ${
+                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none ${
                           banglishPanelActiveField === 'banglish'
                             ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
                             : 'border-slate-300 bg-slate-50/80'
@@ -4795,7 +4839,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           );
                         }}
                         placeholder="বাংলা লিখুন"
-                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-bold text-teal-950 focus:outline-none transition-all ${
+                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-bold text-teal-950 focus:outline-none ${
                           banglishPanelActiveField === 'bangla'
                             ? 'border-teal-600 bg-white ring-2 ring-teal-500/25'
                             : 'border-teal-300 bg-teal-50/35'
@@ -4865,7 +4909,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                 <div
                   onClick={closeBanglishDialog}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="w-full flex justify-center px-2.5 pt-1 pb-2.5 pointer-events-auto z-50"
+                  className={`w-full shrink-0 flex justify-center px-2.5 pt-2 pb-8 z-50 ${
+                    banglishDockedReady
+                      ? 'opacity-100 pointer-events-auto'
+                      : 'opacity-0 pointer-events-none'
+                  }`}
                 >
                   {banglishCard}
                 </div>
@@ -4875,7 +4923,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               <div
                 onClick={() => setPendingRankBoost(null)}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="absolute inset-0 z-50 flex items-center justify-center p-2.5 bg-slate-950/35 backdrop-blur-[2px] rounded-[inherit]"
+                className="absolute inset-0 z-50 flex items-center justify-center p-2.5 bg-slate-950/45 rounded-[inherit]"
               >
                 <div
                   ref={rankBoostDialogRef}
@@ -4885,7 +4933,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                   data-testid="rank-boost-dialog"
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="w-full max-w-[308px] rounded-2xl bg-white/95 backdrop-blur-md border border-indigo-300/80 shadow-[0_18px_40px_-10px_rgba(67,56,202,0.45)] overflow-hidden"
+                  className="w-full max-w-[308px] rounded-2xl bg-white border border-indigo-300/80 shadow-[0_18px_40px_-10px_rgba(67,56,202,0.45)] overflow-hidden"
                 >
                   <div className="flex items-center justify-between gap-2 px-3 py-2 bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 text-white">
                     <div className="flex items-center gap-2 min-w-0">
@@ -4920,7 +4968,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     </button>
                   </div>
 
-                  <div className="px-3 py-2.5 space-y-2 bg-gradient-to-b from-indigo-50/45 to-white">
+                  <div className="px-3 py-2.5 bg-gradient-to-b from-indigo-50/45 to-white">
                     <div className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200/90 bg-gradient-to-r from-indigo-50 via-violet-50/70 to-indigo-50 px-2.5 py-1.5 shadow-inner">
                       {pendingRankBoost.query ? (
                         <>
@@ -4937,22 +4985,17 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         {pendingRankBoost.word}
                       </span>
                     </div>
-
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-600">
-                      <span className="leading-snug truncate">
-                        {pendingRankBoost.query
-                          ? `"${pendingRankBoost.query}" লিখলে শব্দটি আগে আসবে`
-                          : 'Suggestion bar-এ সবার আগে আসবে'}
-                      </span>
-                      <span className="shrink-0 font-mono-tabular text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md px-1.5 py-0.5">
-                        {pendingRankBoost.currentRank > 0
-                          ? `#${pendingRankBoost.currentRank}→${pendingRankBoost.currentRank + 1}`
-                          : 'Rank #1'}
-                      </span>
-                    </div>
                   </div>
 
                   <div className="flex items-center justify-end gap-1.5 px-3 py-2 border-t border-indigo-100/80 bg-slate-50/80">
+                    <span
+                      data-testid="rank-boost-badge"
+                      className="shrink-0 font-mono-tabular text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1"
+                    >
+                      {pendingRankBoost.currentRank > 0
+                        ? `#${pendingRankBoost.currentRank}→${pendingRankBoost.currentRank + 1}`
+                        : 'Rank #1'}
+                    </span>
                     <button
                       type="button"
                       data-testid="rank-boost-cancel-btn"
@@ -4961,7 +5004,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         e.stopPropagation();
                         setPendingRankBoost(null);
                       }}
-                      className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -4984,7 +5027,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                             : `"${target.word}" এর rank বেড়েছে (${res.rank})`
                         );
                       }}
-                      className="px-3.5 py-1 rounded-lg bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-[11px] font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+                      className="px-3 py-1 rounded-lg bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-[11px] font-bold transition-all shadow-xs cursor-pointer active:scale-95 whitespace-nowrap"
                     >
                       Save or Increase Rank
                     </button>
@@ -6382,9 +6425,6 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                             setBanglishAddDraft({
                               banglish: target.word,
                               bangla: '',
-                            });
-                            requestAnimationFrame(() => {
-                              banglishPanelBnInputRef.current?.focus({ preventScroll: true });
                             });
                             return;
                           }

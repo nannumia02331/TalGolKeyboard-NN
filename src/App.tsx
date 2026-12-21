@@ -122,8 +122,10 @@ export default function App() {
   useLayoutEffect(() => {
     if (!isImeMode || typeof document === 'undefined') return;
     document.documentElement.style.background = 'transparent';
+    document.documentElement.style.overflow = 'hidden';
     document.body.classList.remove('bg-slate-50');
     document.body.style.background = 'transparent';
+    document.body.style.overflow = 'hidden';
   }, [isImeMode]);
 
   useLayoutEffect(() => {
@@ -353,7 +355,7 @@ export default function App() {
 
   if (isImeMode) {
     return (
-      <div className="min-h-screen bg-transparent flex flex-col justify-end">
+      <div className="h-screen w-full overflow-hidden bg-transparent flex flex-col justify-end">
         <LiveKeyboardEmulator
           state={state}
           activePreviewLayoutId={activePreviewLayoutId}

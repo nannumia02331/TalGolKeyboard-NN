@@ -365,7 +365,7 @@ public class TalGolInputMethodService extends InputMethodService {
             int baseDockedH = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedH;
             int extraBand = actualTotalH > baseDockedH
                     ? Math.min(dockedOverlayExtraPx, actualTotalH - baseDockedH)
-                    : dockedOverlayExtraPx;
+                    : 0;
             int kbTopInDecor = loc[1] + extraBand;
             outInsets.contentTopInsets = kbTopInDecor;
             outInsets.visibleTopInsets = kbTopInDecor;
@@ -969,7 +969,7 @@ public class TalGolInputMethodService extends InputMethodService {
                 int screenH = getResources().getDisplayMetrics().heightPixels;
                 int nextExtra = 0;
                 if (active && extraHeightCss > 0f && !floatingActive) {
-                    int maxExtra = Math.round(screenH * 0.38f);
+                    int maxExtra = Math.round(screenH * 0.44f);
                     nextExtra = Math.max(
                             Math.round(80 * density),
                             Math.min(maxExtra, Math.round(extraHeightCss * density))
@@ -981,7 +981,7 @@ public class TalGolInputMethodService extends InputMethodService {
                     ensureTransparentImeWindow();
                     int defaultDockedHeight = Math.round(350 * density);
                     int baseH = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedHeight;
-                    int maxTotal = Math.round(screenH * 0.78f);
+                    int maxTotal = Math.round(screenH * 0.85f);
                     int targetH = Math.min(maxTotal, baseH + dockedOverlayExtraPx);
                     ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
                     if (lp != null && lp.height != targetH) {
@@ -992,6 +992,9 @@ public class TalGolInputMethodService extends InputMethodService {
                     View root = imeWebView.getRootView();
                     if (root != null) {
                         root.requestLayout();
+                    }
+                    if (getWindow() != null && getWindow().getWindow() != null) {
+                        getWindow().getWindow().getDecorView().requestLayout();
                     }
                 }
             });
@@ -1004,10 +1007,10 @@ public class TalGolInputMethodService extends InputMethodService {
                 float density = getResources().getDisplayMetrics().density;
                 int screenH = getResources().getDisplayMetrics().heightPixels;
                 int minH = Math.round(140 * density);
-                int maxH = Math.round(screenH * 0.75f);
+                int maxH = Math.round(screenH * 0.78f);
                 int computed = Math.max(minH, Math.min(maxH, Math.round(heightCss * density)));
 
-                int maxTotal = Math.round(screenH * 0.78f);
+                int maxTotal = Math.round(screenH * 0.85f);
                 int targetTotal = Math.min(maxTotal, computed + dockedOverlayExtraPx);
                 ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
                 if (Math.abs(computed - currentDockedHeightPx) >= 2 || (lp != null && Math.abs(lp.height - targetTotal) >= 2)) {
