@@ -120,6 +120,13 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
+    if (!isImeMode || typeof document === 'undefined') return;
+    document.documentElement.style.background = 'transparent';
+    document.body.classList.remove('bg-slate-50');
+    document.body.style.background = 'transparent';
+  }, [isImeMode]);
+
+  useLayoutEffect(() => {
     const wasPreview = prevMobileShowPreviewRef.current;
     prevMobileShowPreviewRef.current = mobileShowPreview;
     if (wasPreview && !mobileShowPreview && savedScrollTabRef.current === activeTab) {

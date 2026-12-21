@@ -63,6 +63,7 @@ export interface TalGolIMEConnectionBridge {
     viewportHeight: number
   ) => void;
   setDockedHeight?: (heightCss: number, viewportHeight: number) => void;
+  setDockedDialogOverlayHeight?: (active: boolean, extraHeightCss: number) => void;
   setDockedPanelOverlayBounds?: (
     active: boolean,
     kbLeftCss: number,

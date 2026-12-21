@@ -23,10 +23,19 @@
       href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/index-rDJtbIAF.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-BEj2CdPz.css">
+    <script type="module" crossorigin src="/assets/index-BMSgYZLl.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CtbK9RR9.css">
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-600 selection:text-white">
+    <script>
+      try {
+        if (new URLSearchParams(window.location.search).get('mode') === 'ime') {
+          document.documentElement.style.background = 'transparent';
+          document.body.classList.remove('bg-slate-50');
+          document.body.style.background = 'transparent';
+        }
+      } catch (e) {}
+    </script>
     <div id="root"></div>
   </body>
 </html>

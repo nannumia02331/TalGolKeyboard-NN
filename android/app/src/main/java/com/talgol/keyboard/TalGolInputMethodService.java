@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.graphics.drawable.ColorDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
@@ -44,12 +45,19 @@ public class TalGolInputMethodService extends InputMethodService {
     private boolean overlayPanelActive = false;
     private boolean selectionMode = false;
     private int currentDockedHeightPx = 0;
+    private int dockedOverlayExtraPx = 0;
     private final Rect floatingTouchableRect = new Rect();
     private final Rect prevFloatingTouchableRect = new Rect();
     private final Rect overlayKbRect = new Rect();
     private final Rect overlayPanelRect = new Rect();
     private final Rect prevOverlayKbRect = new Rect();
     private final Rect prevOverlayPanelRect = new Rect();
+
+    private void ensureTransparentImeWindow() {
+        if (getWindow() != null && getWindow().getWindow() != null) {
+            getWindow().getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+    }
 
     private void notifySelectionModeChanged(boolean active) {
         if (imeWebView == null) return;
@@ -226,12 +234,14 @@ public class TalGolInputMethodService extends InputMethodService {
         });
 
         imeWebView.loadUrl(LocalAssetHelper.IME_URL);
+        ensureTransparentImeWindow();
         return imeWebView;
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        ensureTransparentImeWindow();
         if (!restarting && selectionMode) {
             selectionMode = false;
             notifySelectionModeChanged(false);
@@ -253,8 +263,9 @@ public class TalGolInputMethodService extends InputMethodService {
             selectionMode = false;
             notifySelectionModeChanged(false);
         }
-        if (overlayPanelActive) {
+        if (overlayPanelActive || dockedOverlayExtraPx > 0) {
             overlayPanelActive = false;
+            dockedOverlayExtraPx = 0;
             overlayKbRect.setEmpty();
             overlayPanelRect.setEmpty();
             prevOverlayKbRect.setEmpty();
@@ -269,6 +280,7 @@ public class TalGolInputMethodService extends InputMethodService {
 
     private void applyOverlayWindowExpansion(boolean expanded, int dockedHeight) {
         if (imeWebView == null) return;
+        ensureTransparentImeWindow();
         if (getWindow() != null && getWindow().getWindow() != null) {
             android.view.Window win = getWindow().getWindow();
             android.view.WindowManager.LayoutParams wlp = win.getAttributes();
@@ -345,6 +357,19 @@ public class TalGolInputMethodService extends InputMethodService {
                     outInsets.touchableRegion.set(0, fallbackTop, w, decorHeight);
                 }
             }
+        } else if (dockedOverlayExtraPx > 0 && imeWebView != null) {
+            int[] loc = new int[2];
+            imeWebView.getLocationInWindow(loc);
+            int actualTotalH = imeWebView.getHeight();
+            int defaultDockedH = Math.round(350 * getResources().getDisplayMetrics().density);
+            int baseDockedH = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedH;
+            int extraBand = actualTotalH > baseDockedH
+                    ? Math.min(dockedOverlayExtraPx, actualTotalH - baseDockedH)
+                    : dockedOverlayExtraPx;
+            int kbTopInDecor = loc[1] + extraBand;
+            outInsets.contentTopInsets = kbTopInDecor;
+            outInsets.visibleTopInsets = kbTopInDecor;
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME;
         } else {
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME;
         }
@@ -937,20 +962,58 @@ public class TalGolInputMethodService extends InputMethodService {
         }
 
         @JavascriptInterface
+        public void setDockedDialogOverlayHeight(boolean active, float extraHeightCss) {
+            mainHandler.post(() -> {
+                if (imeWebView == null) return;
+                float density = getResources().getDisplayMetrics().density;
+                int screenH = getResources().getDisplayMetrics().heightPixels;
+                int nextExtra = 0;
+                if (active && extraHeightCss > 0f && !floatingActive) {
+                    int maxExtra = Math.round(screenH * 0.38f);
+                    nextExtra = Math.max(
+                            Math.round(80 * density),
+                            Math.min(maxExtra, Math.round(extraHeightCss * density))
+                    );
+                }
+                if (dockedOverlayExtraPx == nextExtra) return;
+                dockedOverlayExtraPx = nextExtra;
+                if (!floatingActive && !overlayPanelActive) {
+                    ensureTransparentImeWindow();
+                    int defaultDockedHeight = Math.round(350 * density);
+                    int baseH = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedHeight;
+                    int maxTotal = Math.round(screenH * 0.78f);
+                    int targetH = Math.min(maxTotal, baseH + dockedOverlayExtraPx);
+                    ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
+                    if (lp != null && lp.height != targetH) {
+                        lp.height = targetH;
+                        imeWebView.setLayoutParams(lp);
+                    }
+                    imeWebView.requestLayout();
+                    View root = imeWebView.getRootView();
+                    if (root != null) {
+                        root.requestLayout();
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void setDockedHeight(float heightCss, float viewportH) {
             mainHandler.post(() -> {
                 if (imeWebView == null || floatingActive || overlayPanelActive || heightCss <= 0f) return;
                 float density = getResources().getDisplayMetrics().density;
                 int screenH = getResources().getDisplayMetrics().heightPixels;
                 int minH = Math.round(140 * density);
-                int maxH = Math.round(screenH * 0.88f);
+                int maxH = Math.round(screenH * 0.75f);
                 int computed = Math.max(minH, Math.min(maxH, Math.round(heightCss * density)));
 
-                if (Math.abs(computed - currentDockedHeightPx) >= 2) {
+                int maxTotal = Math.round(screenH * 0.78f);
+                int targetTotal = Math.min(maxTotal, computed + dockedOverlayExtraPx);
+                ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
+                if (Math.abs(computed - currentDockedHeightPx) >= 2 || (lp != null && Math.abs(lp.height - targetTotal) >= 2)) {
                     currentDockedHeightPx = computed;
-                    ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
-                    if (lp != null && lp.height != computed) {
-                        lp.height = computed;
+                    if (lp != null && lp.height != targetTotal) {
+                        lp.height = targetTotal;
                         imeWebView.setLayoutParams(lp);
                         imeWebView.requestLayout();
                     }
