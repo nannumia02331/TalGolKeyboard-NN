@@ -890,11 +890,12 @@ public class TalGolInputMethodService extends InputMethodService {
                         }
 
                         if (panelRightCss > panelLeftCss && panelBottomCss > panelTopCss) {
+                            int touchSlopPx = Math.round(8 * density);
                             overlayPanelRect.set(
-                                    loc[0] + Math.round(panelLeftCss * scaleX),
-                                    loc[1] + Math.round(panelTopCss * scaleY),
-                                    loc[0] + Math.round(panelRightCss * scaleX),
-                                    loc[1] + Math.round(panelBottomCss * scaleY)
+                                    Math.max(0, loc[0] + Math.round(panelLeftCss * scaleX) - touchSlopPx),
+                                    Math.max(0, loc[1] + Math.round(panelTopCss * scaleY) - touchSlopPx),
+                                    loc[0] + Math.round(panelRightCss * scaleX) + touchSlopPx,
+                                    loc[1] + Math.round(panelBottomCss * scaleY) + touchSlopPx
                             );
                         } else {
                             overlayPanelRect.setEmpty();
@@ -927,6 +928,9 @@ public class TalGolInputMethodService extends InputMethodService {
                     View root = imeWebView.getRootView();
                     if (root != null) {
                         root.requestLayout();
+                    }
+                    if (getWindow() != null && getWindow().getWindow() != null) {
+                        getWindow().getWindow().getDecorView().requestLayout();
                     }
                 }
             });

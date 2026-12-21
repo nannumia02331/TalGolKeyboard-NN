@@ -654,6 +654,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const pendingRankBoostRef = useRef(pendingRankBoost);
   pendingRankBoostRef.current = pendingRankBoost;
   const rankBoostDialogRef = useRef<HTMLDivElement | null>(null);
+  const [, setImeViewportTick] = useState(0);
   const suggestionLongPressTimerRef = useRef<number | null>(null);
   const suggestionLongPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const suggestionLongPressTriggeredRef = useRef(false);
@@ -4075,8 +4076,23 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   useEffect(() => {
     if (!imeOnlyMode) return;
+    const syncAndRefresh = () => {
+      if (banglishAddDraftRef.current || pendingRankBoostRef.current) {
+        setImeViewportTick((t) => t + 1);
+      }
+      requestAnimationFrame(() => syncFloatingToAndroid());
+    };
+    window.__talgolSyncOverlayBounds = syncAndRefresh;
     const id = requestAnimationFrame(() => syncFloatingToAndroid());
-    const onResize = () => requestAnimationFrame(() => syncFloatingToAndroid());
+    const t1 =
+      banglishAddDraftRef.current || pendingRankBoostRef.current
+        ? window.setTimeout(() => syncAndRefresh(), 60)
+        : null;
+    const t2 =
+      banglishAddDraftRef.current || pendingRankBoostRef.current
+        ? window.setTimeout(() => syncFloatingToAndroid(), 180)
+        : null;
+    const onResize = () => syncAndRefresh();
     window.addEventListener('resize', onResize);
     const box = keyboardBoxRef.current;
     const panel = banglishAddDraftRef.current
@@ -4093,7 +4109,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       if (panel) ro.observe(panel);
     }
     return () => {
+      if (window.__talgolSyncOverlayBounds === syncAndRefresh) {
+        delete window.__talgolSyncOverlayBounds;
+      }
       cancelAnimationFrame(id);
+      if (t1 !== null) window.clearTimeout(t1);
+      if (t2 !== null) window.clearTimeout(t2);
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
@@ -4662,13 +4683,19 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             const banglishPlacement = computeBanglishDialogPlacement(
               vh,
               kbTop,
-              imeOnlyMode ? 6 : 8,
-              8
+              12,
+              14,
+              132
             );
+
+            const closeBanglishDialog = () => {
+              clearPendingAddWord();
+              setBanglishAddDraft(null);
+            };
 
             const banglishDialogNode = banglishAddDraft ? (
               <div
-                onClick={() => setBanglishAddDraft(null)}
+                onClick={closeBanglishDialog}
                 onPointerDown={(e) => e.stopPropagation()}
                 style={{
                   paddingTop: `${banglishPlacement.topPadding}px`,
@@ -4684,7 +4711,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
                   style={{
-                    maxHeight: `${Math.min(148, banglishPlacement.maxHeight)}px`,
+                    maxHeight: `${Math.min(180, banglishPlacement.maxHeight)}px`,
                   }}
                   className="pointer-events-auto w-full max-w-[368px] rounded-2xl bg-white/95 backdrop-blur-md border border-teal-400/80 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.35)] overflow-hidden"
                 >
@@ -4694,11 +4721,19 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     </h3>
                     <button
                       type="button"
+                      data-testid="banglish-panel-close-btn"
                       aria-label="Close Banglish dictionary dialog"
-                      onClick={() => setBanglishAddDraft(null)}
-                      className="w-5 h-5 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeBanglishDialog();
+                      }}
+                      className="w-6 h-6 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                     >
-                      <X className="w-3 h-3 stroke-[2.5]" />
+                      <X className="w-3.5 h-3.5 stroke-[2.5]" />
                     </button>
                   </div>
 
@@ -4807,7 +4842,14 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                       <button
                         type="button"
                         data-testid="banglish-panel-cancel-btn"
-                        onClick={() => setBanglishAddDraft(null)}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeBanglishDialog();
+                        }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
                       >
                         Cancel
@@ -4818,12 +4860,17 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         disabled={
                           !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim()
                         }
-                        onClick={() => {
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
                           const en = banglishAddDraft.banglish.trim();
                           const bn = banglishAddDraft.bangla.trim();
                           if (!en || !bn) return;
                           const added = addUserBanglishWord(en, bn);
-                          setBanglishAddDraft(null);
+                          closeBanglishDialog();
                           if (added) {
                             showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
                           } else {

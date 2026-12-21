@@ -4,29 +4,39 @@ export interface BanglishDialogPlacement {
 }
 
 /**
- * Anchors the Banglish Dictionary dialog strictly at the very top of the viewport
- * and caps its height so it never overlaps the suggestion bar or any keyboard row.
+ * Places the compact Banglish Dictionary dialog lower around the middle of the
+ * screen (~45% viewport center), clamped strictly above the suggestion bar and
+ * keyboard so no keys or suggestions are covered.
  */
 export function computeBanglishDialogPlacement(
   viewportHeight: number,
   keyboardTop: number | null,
-  minTopPadding = 8,
-  gapAboveKeyboard = 10
+  minTopPadding = 12,
+  gapAboveKeyboard = 14,
+  dialogHeight = 132
 ): BanglishDialogPlacement {
   const safeVh = Math.max(240, viewportHeight);
-  const topPadding = Math.max(0, minTopPadding);
+  const safeDialogH = Math.max(80, dialogHeight);
+  const safeMinTop = Math.max(0, minTopPadding);
+  const desiredTop = Math.round(safeVh * 0.45 - safeDialogH / 2);
 
-  if (keyboardTop !== null && Number.isFinite(keyboardTop) && keyboardTop > topPadding + 60) {
-    const availableAboveKeyboard = Math.floor(keyboardTop - topPadding - gapAboveKeyboard);
+  if (keyboardTop !== null && Number.isFinite(keyboardTop) && keyboardTop > safeMinTop + 60) {
+    const maxTopAboveKeyboard = Math.floor(keyboardTop - safeDialogH - gapAboveKeyboard);
+    const clampedTop = Math.max(safeMinTop, Math.min(desiredTop, maxTopAboveKeyboard));
+    const maxAvailableHeight = Math.max(100, Math.floor(keyboardTop - clampedTop - gapAboveKeyboard));
     return {
-      topPadding,
-      maxHeight: Math.max(120, availableAboveKeyboard),
+      topPadding: clampedTop,
+      maxHeight: maxAvailableHeight,
     };
   }
 
+  const clampedTop = Math.max(
+    safeMinTop,
+    Math.min(desiredTop, Math.max(safeMinTop, safeVh - safeDialogH - safeMinTop))
+  );
   return {
-    topPadding,
-    maxHeight: Math.max(160, Math.floor(safeVh - topPadding * 2)),
+    topPadding: clampedTop,
+    maxHeight: Math.max(140, Math.floor(safeVh - clampedTop - safeMinTop)),
   };
 }
 

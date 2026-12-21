@@ -125,6 +125,7 @@ declare global {
     __talgolInputStarted?: (restarting: boolean) => void;
     __talgolSafExportResult?: (payloadJson: string) => void;
     __talgolSafImportResult?: (payloadJson: string) => void;
+    __talgolSyncOverlayBounds?: () => void;
   }
 }
 

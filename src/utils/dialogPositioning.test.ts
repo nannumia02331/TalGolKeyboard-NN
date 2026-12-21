@@ -6,24 +6,28 @@ import {
 } from './dialogPositioning';
 
 describe('dialogPositioning helpers', () => {
-  it('pins Banglish Dictionary dialog to the top strictly above keyboard & suggestion bar', () => {
-    const p = computeBanglishDialogPlacement(844, 345, 8, 10);
-    assert.equal(p.topPadding, 8);
-    assert.equal(p.maxHeight, 327);
-    assert.ok(p.topPadding + p.maxHeight <= 345 - 10);
+  it('places Banglish Dictionary dialog lower toward the screen middle while staying above keyboard', () => {
+    const ime = computeBanglishDialogPlacement(844, 573, 10, 14, 132);
+    assert.equal(ime.topPadding, 314);
+    assert.ok(ime.topPadding + 132 <= 573 - 14);
+    assert.ok(ime.maxHeight >= 132);
+
+    const studio = computeBanglishDialogPlacement(844, 345, 10, 14, 132);
+    assert.equal(studio.topPadding, 199);
+    assert.ok(studio.topPadding + studio.maxHeight <= 345 - 14);
   });
 
   it('caps Banglish Dictionary height safely on compact Android IME screens', () => {
-    const p = computeBanglishDialogPlacement(760, 290, 8, 10);
-    assert.equal(p.topPadding, 8);
-    assert.equal(p.maxHeight, 272);
-    assert.ok(p.topPadding + p.maxHeight < 290);
+    const p = computeBanglishDialogPlacement(760, 290, 10, 14, 132);
+    assert.equal(p.topPadding, 144);
+    assert.equal(p.maxHeight, 132);
+    assert.ok(p.topPadding + p.maxHeight <= 290 - 14);
   });
 
-  it('falls back cleanly when keyboard top is unavailable', () => {
-    const p = computeBanglishDialogPlacement(800, null, 8, 10);
-    assert.equal(p.topPadding, 8);
-    assert.equal(p.maxHeight, 784);
+  it('centers Banglish Dictionary near screen middle when keyboard top is unavailable', () => {
+    const p = computeBanglishDialogPlacement(800, null, 10, 14, 132);
+    assert.equal(p.topPadding, 294);
+    assert.ok(p.maxHeight >= 140);
   });
 
   it('centers the Save or Increase Rank dialog over the middle of the keyboard', () => {
