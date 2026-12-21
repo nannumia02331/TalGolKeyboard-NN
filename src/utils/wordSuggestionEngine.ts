@@ -21,6 +21,14 @@ import {
   normalizeBanglishKey,
   transliterateBanglishToBengali,
 } from './banglishTransliterator';
+import {
+  applyRankBoostsToSuggestions,
+  boostSuggestionRankInStore,
+  getSuggestionRankValue,
+  loadSuggestionRankStoreFromStorage,
+  saveSuggestionRankStoreToStorage,
+  SuggestionRankStore,
+} from './suggestionRankStore';
 
 export type SuggestionLang = 'en' | 'bn' | 'banglish';
 type DictLang = 'en' | 'bn';
@@ -56,12 +64,96 @@ const listeners = new Set<() => void>();
 const MAX_SUGGESTION_CACHE = 64;
 const suggestionQueryCache = new Map<string, string[]>();
 let userDictStore: UserDictionaryStore | null = null;
+let suggestionRankStore: SuggestionRankStore | null = null;
 
 function ensureUserDictLoaded(): UserDictionaryStore {
   if (!userDictStore) {
     userDictStore = loadUserDictionaryFromStorage();
   }
   return userDictStore;
+}
+
+function ensureRankStoreLoaded(): SuggestionRankStore {
+  if (!suggestionRankStore) {
+    suggestionRankStore = loadSuggestionRankStoreFromStorage();
+  }
+  return suggestionRankStore;
+}
+
+export function getSuggestionWordRank(
+  lang: SuggestionLang,
+  typedQuery: string,
+  word: string
+): number {
+  return getSuggestionRankValue(ensureRankStoreLoaded(), lang, typedQuery, word);
+}
+
+export function saveOrIncreaseSuggestionRank(
+  lang: SuggestionLang,
+  typedQuery: string,
+  word: string
+): { rank: number; savedToDict: boolean } {
+  const cleanWord = (word || '').trim();
+  const cleanQuery = (typedQuery || '').trim();
+  if (!cleanWord) return { rank: 0, savedToDict: false };
+
+  let savedToDict = false;
+  if (lang === 'banglish') {
+    if (cleanQuery && /^[a-z]+$/i.test(cleanQuery)) {
+      const currentDict = ensureUserDictLoaded();
+      const { nextStore, added } = insertBanglishEntryIntoStore(
+        currentDict,
+        cleanQuery,
+        cleanWord
+      );
+      if (added) {
+        userDictStore = nextStore;
+        saveUserDictionaryToStorage(nextStore);
+        savedToDict = true;
+      }
+    }
+  } else {
+    const dictLang = toDictLang(lang);
+    const clean = sanitizeDictionaryCandidate(cleanWord, dictLang);
+    if (clean) {
+      const currentDict = ensureUserDictLoaded();
+      const { nextStore, added, word: storedWord } = insertWordIntoStore(
+        currentDict,
+        clean.lang,
+        clean.word
+      );
+      if (added) {
+        userDictStore = nextStore;
+        saveUserDictionaryToStorage(nextStore);
+        savedToDict = true;
+      }
+      const nativeConn = getNativeImeConnection();
+      if (nativeConn?.addUserWord && storedWord) {
+        try {
+          if (nativeConn.addUserWord(clean.lang, storedWord)) {
+            savedToDict = true;
+          }
+        } catch {
+          // ignore native sync error
+        }
+      }
+    }
+  }
+
+  const currentRankStore = ensureRankStoreLoaded();
+  const { nextStore: nextRankStore, entry } = boostSuggestionRankInStore(
+    currentRankStore,
+    lang,
+    cleanQuery,
+    cleanWord
+  );
+  if (entry) {
+    suggestionRankStore = nextRankStore;
+    saveSuggestionRankStoreToStorage(nextRankStore);
+  }
+
+  notifyDbReady();
+  return { rank: entry?.rank ?? 0, savedToDict };
 }
 
 export function getUserDictionaryWords(lang: SuggestionLang): string[] {
@@ -504,12 +596,23 @@ function mergeUserWordsIntoSuggestions(
   baseResults: string[],
   limit: number
 ): string[] {
+  const rankStore = ensureRankStoreLoaded();
+  const finishWithRanks = (items: string[]): string[] =>
+    applyRankBoostsToSuggestions(
+      rankStore,
+      lang,
+      typedWord,
+      items,
+      limit,
+      lang === 'en' ? (w) => applyTypedCase(w, typedWord.trim(), lang) : undefined
+    );
+
   const trimmed = typedWord.trim();
-  if (!trimmed) return baseResults.slice(0, limit);
+  if (!trimmed) return finishWithRanks(baseResults);
   if (lang === 'banglish') {
     const store = ensureUserDictLoaded();
     const matched = filterUserBanglishSuggestions(store.banglish ?? [], trimmed);
-    if (matched.length === 0) return baseResults.slice(0, limit);
+    if (matched.length === 0) return finishWithRanks(baseResults);
     const out: string[] = [];
     const seen = new Set<string>();
     for (const w of matched) {
@@ -525,12 +628,12 @@ function mergeUserWordsIntoSuggestions(
       }
       if (out.length >= limit) break;
     }
-    return out.slice(0, limit);
+    return finishWithRanks(out);
   }
   const dictLang = toDictLang(lang);
   const store = ensureUserDictLoaded();
   const matched = filterUserDictionarySuggestions(store[dictLang], dictLang, trimmed);
-  if (matched.length === 0) return baseResults.slice(0, limit);
+  if (matched.length === 0) return finishWithRanks(baseResults);
 
   const out: string[] = [];
   const seen = new Set<string>();
@@ -559,7 +662,7 @@ function mergeUserWordsIntoSuggestions(
     push(w);
     if (out.length >= limit) break;
   }
-  return out.slice(0, limit);
+  return finishWithRanks(out);
 }
 
 export function clearSuggestionQueryCache(): void {

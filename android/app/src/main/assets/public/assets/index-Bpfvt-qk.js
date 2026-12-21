@@ -14828,6 +14828,7 @@ var IntroSetupView = ({ imeEnabled, imeSelected, onEnableIme, onSelectIme, onSyn
 	});
 };
 // src/utils/aiVoiceHub.ts
+var import_react_dom = require_react_dom();
 var VOICE_ENGINE_OPTIONS = [
 	{
 		id: "google_system",
@@ -42209,47 +42210,6 @@ function filterUserDictionarySuggestions(words, lang, typedWord) {
 	}
 	return [...exact, ...prefix];
 }
-// src/utils/banglishPanelLayout.ts
-var LAYOUT_BACKUP_FOLDER = "backup/layout";
-var THEME_BACKUP_FOLDER = "backup/theme";
-function normalizeTalGolBackupFolder(raw, fallback = "backup") {
-	const trimmed = (raw ?? "").trim().replace(/\\/g, "/");
-	if (!trimmed) return fallback;
-	const withoutPrefix = trimmed.replace(/^talgol\//i, "").replace(/^\/+|\/+$/g, "");
-	if (!withoutPrefix) return fallback;
-	if (/^layout(\/.*)?$/i.test(withoutPrefix)) return LAYOUT_BACKUP_FOLDER;
-	if (/^theme(\/.*)?$/i.test(withoutPrefix)) return THEME_BACKUP_FOLDER;
-	return withoutPrefix;
-}
-function formatTalGolDisplayPath(raw, fallback = "backup") {
-	return `TalGol/${normalizeTalGolBackupFolder(raw, fallback)}/`;
-}
-function computeDefaultTopPanelPosition({ viewportWidth, viewportHeight, panelWidth, panelHeight = 148, topOffsetPx = 48, sideMarginPx = 10 }) {
-	const safeVW = Math.max(260, Math.round(viewportWidth));
-	const safeVH = Math.max(200, Math.round(viewportHeight));
-	const margin = Math.max(4, Math.round(sideMarginPx));
-	const maxWidth = Math.max(240, safeVW - margin * 2);
-	const width = Math.min(maxWidth, Math.max(240, Math.round(panelWidth ?? 368)));
-	const x = Math.max(margin, Math.round((safeVW - width) / 2));
-	const maxTop = Math.max(8, safeVH - Math.max(96, Math.round(panelHeight)) - 8);
-	return {
-		x,
-		y: Math.max(8, Math.min(maxTop, Math.round(topOffsetPx))),
-		width
-	};
-}
-function clampBanglishPanelPosition({ x, y, panelWidth, panelHeight, viewportWidth, viewportHeight, marginPx = 6 }) {
-	const safeVW = Math.max(260, Math.round(viewportWidth));
-	const safeVH = Math.max(200, Math.round(viewportHeight));
-	const safeW = Math.max(120, Math.min(safeVW - marginPx * 2, Math.round(panelWidth)));
-	const safeH = Math.max(80, Math.min(safeVH - marginPx * 2, Math.round(panelHeight)));
-	const maxX = Math.max(marginPx, safeVW - safeW - marginPx);
-	const maxY = Math.max(marginPx, safeVH - safeH - marginPx);
-	return {
-		x: Math.max(marginPx, Math.min(maxX, Math.round(x))),
-		y: Math.max(marginPx, Math.min(maxY, Math.round(y)))
-	};
-}
 // src/utils/banglishTransliterator.ts
 /**
 * Fast phonetic Banglish (English letters) -> Bengali transliteration engine.
@@ -42712,7 +42672,7 @@ function getBanglishQuickSuggestions(typedRaw, limit = 10) {
 function normalizeBanglishKey(raw) {
 	return (raw || "").toLowerCase().replace(/bh/g, "v").replace(/ph/g, "f").replace(/sh/g, "s").replace(/ee/g, "i").replace(/oo/g, "u").replace(/chh/g, "ch").replace(/(.)\1+/g, "$1");
 }
-// src/utils/wordSuggestionEngine.ts
+// src/utils/suggestionRankStore.ts
 var import_sql_wasm_browser = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	var define;
 	var initSqlJsPromise = void 0;
@@ -45579,6 +45539,174 @@ var import_sql_wasm_browser = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJ
 	});
 	else if (typeof exports === "object") exports["Module"] = initSqlJs;
 })))(), 1);
+var SUGGESTION_RANK_STORAGE_KEY = "talgol_suggestion_rank_boosts_v1";
+var MAX_SUGGESTION_RANK_ENTRIES = 3e3;
+function createEmptySuggestionRankStore() {
+	return {
+		version: 1,
+		entries: []
+	};
+}
+function normalizeRankQuery(rawQuery, lang) {
+	const trimmed = (rawQuery || "").trim();
+	if (!trimmed) return "";
+	if (lang === "en" || lang === "banglish") return trimmed.toLowerCase();
+	return normalizeBengaliDictWord(trimmed);
+}
+function normalizeRankWordKey(rawWord, lang) {
+	const trimmed = (rawWord || "").trim();
+	if (!trimmed) return "";
+	if (lang === "en") return trimmed.toLowerCase();
+	return normalizeBengaliDictWord(trimmed);
+}
+function normalizeDisplayWord(rawWord, lang) {
+	const trimmed = (rawWord || "").trim();
+	if (!trimmed) return "";
+	return lang === "en" ? trimmed : normalizeBengaliDictWord(trimmed);
+}
+function loadSuggestionRankStoreFromStorage() {
+	if (typeof window === "undefined" || !window.localStorage) return createEmptySuggestionRankStore();
+	try {
+		const raw = window.localStorage.getItem(SUGGESTION_RANK_STORAGE_KEY);
+		if (!raw) return createEmptySuggestionRankStore();
+		const parsed = JSON.parse(raw);
+		if (!parsed || !Array.isArray(parsed.entries)) return createEmptySuggestionRankStore();
+		const seen = /* @__PURE__ */ new Set();
+		const entries = [];
+		for (const item of parsed.entries) {
+			if (!item || typeof item !== "object") continue;
+			const lang = item.lang;
+			if (lang !== "en" && lang !== "bn" && lang !== "banglish") continue;
+			if (typeof item.word !== "string" || typeof item.query !== "string") continue;
+			const word = normalizeDisplayWord(item.word, lang);
+			const query = normalizeRankQuery(item.query, lang);
+			const wordKey = normalizeRankWordKey(word, lang);
+			if (!word || !wordKey) continue;
+			const dedupKey = `${lang}::${query}::${wordKey}`;
+			if (seen.has(dedupKey)) continue;
+			seen.add(dedupKey);
+			const rank = typeof item.rank === "number" && Number.isFinite(item.rank) && item.rank >= 1 ? Math.floor(item.rank) : 1;
+			const updatedAt = typeof item.updatedAt === "number" && Number.isFinite(item.updatedAt) ? item.updatedAt : 0;
+			entries.push({
+				lang,
+				query,
+				word,
+				rank,
+				updatedAt
+			});
+			if (entries.length >= 3e3) break;
+		}
+		return {
+			version: 1,
+			entries
+		};
+	} catch {
+		return createEmptySuggestionRankStore();
+	}
+}
+function saveSuggestionRankStoreToStorage(store) {
+	if (typeof window === "undefined" || !window.localStorage) return;
+	try {
+		window.localStorage.setItem(SUGGESTION_RANK_STORAGE_KEY, JSON.stringify(store));
+	} catch {}
+}
+function getSuggestionRankValue(store, lang, rawQuery, rawWord) {
+	const qKey = normalizeRankQuery(rawQuery, lang);
+	const wKey = normalizeRankWordKey(rawWord, lang);
+	if (!wKey) return 0;
+	const match = store.entries.find((e) => e.lang === lang && e.query === qKey && normalizeRankWordKey(e.word, lang) === wKey);
+	return match ? match.rank : 0;
+}
+/**
+* Saves or increments the rank of `rawWord` for `(lang, rawQuery)`.
+* Returns the updated store and the new rank entry.
+*/
+function boostSuggestionRankInStore(store, lang, rawQuery, rawWord, now = Date.now()) {
+	const query = normalizeRankQuery(rawQuery, lang);
+	const word = normalizeDisplayWord(rawWord, lang);
+	const wordKey = normalizeRankWordKey(word, lang);
+	if (!word || !wordKey) return {
+		nextStore: store,
+		entry: null,
+		created: false
+	};
+	let existingIdx = -1;
+	for (let i = 0; i < store.entries.length; i++) {
+		const e = store.entries[i];
+		if (e.lang === lang && e.query === query && normalizeRankWordKey(e.word, lang) === wordKey) {
+			existingIdx = i;
+			break;
+		}
+	}
+	const nextEntries = [...store.entries];
+	let entry;
+	let created = false;
+	if (existingIdx >= 0) {
+		const prev = nextEntries[existingIdx];
+		entry = {
+			...prev,
+			word,
+			rank: prev.rank + 1,
+			updatedAt: now
+		};
+		nextEntries[existingIdx] = entry;
+	} else {
+		entry = {
+			lang,
+			query,
+			word,
+			rank: 1,
+			updatedAt: now
+		};
+		nextEntries.unshift(entry);
+		created = true;
+	}
+	let trimmed = nextEntries;
+	if (trimmed.length > 3e3) trimmed = [...trimmed].sort((a, b) => b.rank !== a.rank ? b.rank - a.rank : b.updatedAt - a.updatedAt).slice(0, MAX_SUGGESTION_RANK_ENTRIES);
+	return {
+		nextStore: {
+			version: 1,
+			entries: trimmed
+		},
+		entry,
+		created
+	};
+}
+function getBoostedWordsForQuery(store, lang, rawQuery) {
+	const qKey = normalizeRankQuery(rawQuery, lang);
+	const matches = store.entries.filter((e) => e.lang === lang && e.query === qKey);
+	if (matches.length <= 1) return matches;
+	return [...matches].sort((a, b) => b.rank !== a.rank ? b.rank - a.rank : b.updatedAt - a.updatedAt);
+}
+/**
+* Reorders/prepends suggestions so explicitly boosted words for `(lang, rawQuery)`
+* ALWAYS appear first in rank DESC, updatedAt DESC order, followed by remaining
+* base suggestions without duplicates.
+*/
+function applyRankBoostsToSuggestions(store, lang, rawQuery, baseResults, limit, caseTransform) {
+	const boosted = getBoostedWordsForQuery(store, lang, rawQuery);
+	if (boosted.length === 0) return baseResults.slice(0, limit);
+	const out = [];
+	const seen = /* @__PURE__ */ new Set();
+	const push = (w) => {
+		const formatted = caseTransform ? caseTransform(w) : w;
+		const key = normalizeRankWordKey(formatted, lang);
+		if (key && !seen.has(key)) {
+			seen.add(key);
+			out.push(formatted);
+		}
+	};
+	for (const b of boosted) {
+		push(b.word);
+		if (out.length >= limit) return out.slice(0, limit);
+	}
+	for (const w of baseResults) {
+		push(w);
+		if (out.length >= limit) break;
+	}
+	return out.slice(0, limit);
+}
+// src/utils/wordSuggestionEngine.ts
 function toDictLang(lang) {
 	return lang === "en" ? "en" : "bn";
 }
@@ -45629,9 +45757,60 @@ var listeners = /* @__PURE__ */ new Set();
 var MAX_SUGGESTION_CACHE = 64;
 var suggestionQueryCache = /* @__PURE__ */ new Map();
 var userDictStore = null;
+var suggestionRankStore = null;
 function ensureUserDictLoaded() {
 	if (!userDictStore) userDictStore = loadUserDictionaryFromStorage();
 	return userDictStore;
+}
+function ensureRankStoreLoaded() {
+	if (!suggestionRankStore) suggestionRankStore = loadSuggestionRankStoreFromStorage();
+	return suggestionRankStore;
+}
+function getSuggestionWordRank(lang, typedQuery, word) {
+	return getSuggestionRankValue(ensureRankStoreLoaded(), lang, typedQuery, word);
+}
+function saveOrIncreaseSuggestionRank(lang, typedQuery, word) {
+	const cleanWord = (word || "").trim();
+	const cleanQuery = (typedQuery || "").trim();
+	if (!cleanWord) return {
+		rank: 0,
+		savedToDict: false
+	};
+	let savedToDict = false;
+	if (lang === "banglish") {
+		if (cleanQuery && /^[a-z]+$/i.test(cleanQuery)) {
+			const { nextStore, added } = insertBanglishEntryIntoStore(ensureUserDictLoaded(), cleanQuery, cleanWord);
+			if (added) {
+				userDictStore = nextStore;
+				saveUserDictionaryToStorage(nextStore);
+				savedToDict = true;
+			}
+		}
+	} else {
+		const clean = sanitizeDictionaryCandidate(cleanWord, toDictLang(lang));
+		if (clean) {
+			const { nextStore, added, word: storedWord } = insertWordIntoStore(ensureUserDictLoaded(), clean.lang, clean.word);
+			if (added) {
+				userDictStore = nextStore;
+				saveUserDictionaryToStorage(nextStore);
+				savedToDict = true;
+			}
+			const nativeConn = getNativeImeConnection();
+			if (nativeConn?.addUserWord && storedWord) try {
+				if (nativeConn.addUserWord(clean.lang, storedWord)) savedToDict = true;
+			} catch {}
+		}
+	}
+	const { nextStore: nextRankStore, entry } = boostSuggestionRankInStore(ensureRankStoreLoaded(), lang, cleanQuery, cleanWord);
+	if (entry) {
+		suggestionRankStore = nextRankStore;
+		saveSuggestionRankStoreToStorage(nextRankStore);
+	}
+	notifyDbReady();
+	return {
+		rank: entry?.rank ?? 0,
+		savedToDict
+	};
 }
 function getUserDictionaryWords(lang) {
 	if (lang === "banglish") return (ensureUserDictLoaded().banglish ?? []).map((e) => e.banglish);
@@ -45896,11 +46075,13 @@ function resetUserDictionary() {
 	};
 }
 function mergeUserWordsIntoSuggestions(lang, typedWord, baseResults, limit) {
+	const rankStore = ensureRankStoreLoaded();
+	const finishWithRanks = (items) => applyRankBoostsToSuggestions(rankStore, lang, typedWord, items, limit, lang === "en" ? (w) => applyTypedCase(w, typedWord.trim(), lang) : void 0);
 	const trimmed = typedWord.trim();
-	if (!trimmed) return baseResults.slice(0, limit);
+	if (!trimmed) return finishWithRanks(baseResults);
 	if (lang === "banglish") {
 		const matched = filterUserBanglishSuggestions(ensureUserDictLoaded().banglish ?? [], trimmed);
-		if (matched.length === 0) return baseResults.slice(0, limit);
+		if (matched.length === 0) return finishWithRanks(baseResults);
 		const out = [];
 		const seen = /* @__PURE__ */ new Set();
 		for (const w of matched) if (w && !seen.has(w)) {
@@ -45914,11 +46095,11 @@ function mergeUserWordsIntoSuggestions(lang, typedWord, baseResults, limit) {
 			}
 			if (out.length >= limit) break;
 		}
-		return out.slice(0, limit);
+		return finishWithRanks(out);
 	}
 	const dictLang = toDictLang(lang);
 	const matched = filterUserDictionarySuggestions(ensureUserDictLoaded()[dictLang], dictLang, trimmed);
-	if (matched.length === 0) return baseResults.slice(0, limit);
+	if (matched.length === 0) return finishWithRanks(baseResults);
 	const out = [];
 	const seen = /* @__PURE__ */ new Set();
 	const qKey = normalizeDictLookupKey(trimmed, dictLang);
@@ -45936,7 +46117,7 @@ function mergeUserWordsIntoSuggestions(lang, typedWord, baseResults, limit) {
 		push(w);
 		if (out.length >= limit) break;
 	}
-	return out.slice(0, limit);
+	return finishWithRanks(out);
 }
 function onSuggestionDbReady(cb) {
 	listeners.add(cb);
@@ -57186,11 +57367,21 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 	const banglishPanelBnInputRef = (0, import_react.useRef)(null);
 	const banglishPanelEnInputRef = (0, import_react.useRef)(null);
 	const banglishPanelRef = (0, import_react.useRef)(null);
-	const [banglishPanelPos, setBanglishPanelPos] = (0, import_react.useState)(null);
-	const banglishPanelPosRef = (0, import_react.useRef)(banglishPanelPos);
-	banglishPanelPosRef.current = banglishPanelPos;
-	const banglishPanelDragRef = (0, import_react.useRef)(null);
-	const wasBanglishDraftOpenRef = (0, import_react.useRef)(false);
+	const [pendingRankBoost, setPendingRankBoost] = (0, import_react.useState)(null);
+	const pendingRankBoostRef = (0, import_react.useRef)(pendingRankBoost);
+	pendingRankBoostRef.current = pendingRankBoost;
+	const rankBoostDialogRef = (0, import_react.useRef)(null);
+	const suggestionLongPressTimerRef = (0, import_react.useRef)(null);
+	const suggestionLongPressStartRef = (0, import_react.useRef)(null);
+	const suggestionLongPressTriggeredRef = (0, import_react.useRef)(false);
+	const clearSuggestionLongPressTimer = (0, import_react.useCallback)(() => {
+		if (suggestionLongPressTimerRef.current !== null) {
+			window.clearTimeout(suggestionLongPressTimerRef.current);
+			suggestionLongPressTimerRef.current = null;
+		}
+		suggestionLongPressStartRef.current = null;
+	}, []);
+	(0, import_react.useEffect)(() => clearSuggestionLongPressTimer, [clearSuggestionLongPressTimer]);
 	const resolvedLayoutLangRef = (0, import_react.useRef)("en");
 	const [melodyPulse, setMelodyPulse] = (0, import_react.useState)(null);
 	const melodyPulseTimerRef = (0, import_react.useRef)(null);
@@ -59729,62 +59920,23 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		};
 	}, [imeOnlyMode]);
 	(0, import_react.useEffect)(() => {
-		const isOpen = Boolean(banglishAddDraft);
-		if (isOpen && !wasBanglishDraftOpenRef.current) {
-			const vw = typeof window !== "undefined" ? window.innerWidth : 390;
-			const vh = typeof window !== "undefined" ? window.innerHeight : 844;
-			setBanglishPanelPos(computeDefaultTopPanelPosition({
-				viewportWidth: vw,
-				viewportHeight: vh,
-				panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
-				topOffsetPx: imeOnlyMode ? 48 : 16
-			}));
-		} else if (!isOpen && wasBanglishDraftOpenRef.current) {
-			banglishPanelDragRef.current = null;
-			setBanglishPanelPos(null);
-		}
-		wasBanglishDraftOpenRef.current = isOpen;
-	}, [banglishAddDraft, imeOnlyMode]);
-	(0, import_react.useEffect)(() => {
-		if (!banglishAddDraft || typeof window === "undefined") return;
-		const onResizeClamp = () => {
-			const panelEl = banglishPanelRef.current;
-			const vw = window.innerWidth;
-			const vh = window.innerHeight;
-			setBanglishPanelPos((prev) => {
-				if (!prev) return computeDefaultTopPanelPosition({
-					viewportWidth: vw,
-					viewportHeight: vh,
-					panelHeight: panelEl?.offsetHeight ?? 148,
-					topOffsetPx: imeOnlyMode ? 48 : 16
-				});
-				const width = Math.min(prev.width, Math.max(240, vw - 20));
-				const clamped = clampBanglishPanelPosition({
-					x: prev.x,
-					y: prev.y,
-					panelWidth: width,
-					panelHeight: panelEl?.offsetHeight ?? 148,
-					viewportWidth: vw,
-					viewportHeight: vh
-				});
-				if (clamped.x === prev.x && clamped.y === prev.y && width === prev.width) return prev;
-				return {
-					x: clamped.x,
-					y: clamped.y,
-					width
-				};
-			});
+		if (!banglishAddDraft && !pendingRankBoost || typeof window === "undefined") return;
+		const onKeyDown = (e) => {
+			if (e.key === "Escape") {
+				if (pendingRankBoostRef.current) setPendingRankBoost(null);
+				else if (banglishAddDraftRef.current) setBanglishAddDraft(null);
+			}
 		};
-		window.addEventListener("resize", onResizeClamp);
-		return () => window.removeEventListener("resize", onResizeClamp);
-	}, [banglishAddDraft, imeOnlyMode]);
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [banglishAddDraft, pendingRankBoost]);
 	const syncFloatingToAndroid = (0, import_react.useCallback)(() => {
 		if (!imeOnlyMode) return;
 		const conn = getNativeImeConnection();
 		if (!conn) return;
 		const box = keyboardBoxRef.current;
-		const panel = banglishPanelRef.current;
-		const panelOpen = Boolean(banglishAddDraftRef.current) && !keyboardHidden;
+		const panel = banglishAddDraftRef.current ? banglishPanelRef.current : pendingRankBoostRef.current ? rankBoostDialogRef.current : null;
+		const panelOpen = (Boolean(banglishAddDraftRef.current) || Boolean(pendingRankBoostRef.current)) && !keyboardHidden;
 		if (panelOpen && conn.setDockedPanelOverlayBounds && box) {
 			const kbRect = box.getBoundingClientRect();
 			const pr = panel?.getBoundingClientRect();
@@ -59830,7 +59982,7 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		const onResize = () => requestAnimationFrame(() => syncFloatingToAndroid());
 		window.addEventListener("resize", onResize);
 		const box = keyboardBoxRef.current;
-		const panel = banglishPanelRef.current;
+		const panel = banglishAddDraftRef.current ? banglishPanelRef.current : pendingRankBoostRef.current ? rankBoostDialogRef.current : null;
 		let ro = null;
 		if (typeof ResizeObserver !== "undefined") {
 			ro = new ResizeObserver(() => {
@@ -59849,7 +60001,7 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		syncFloatingToAndroid,
 		floatingRect,
 		banglishAddDraft,
-		banglishPanelPos,
+		pendingRankBoost,
 		activeLayout.id,
 		effectiveSize,
 		state.settings.showSuggestionBar,
@@ -60294,985 +60446,513 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 					]
 				})]
 			}), (() => {
-				const vw = typeof window !== "undefined" ? window.innerWidth : 390;
-				const vh = typeof window !== "undefined" ? window.innerHeight : 844;
-				const activePanelPos = banglishPanelPos ?? computeDefaultTopPanelPosition({
-					viewportWidth: vw,
-					viewportHeight: vh,
-					panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
-					topOffsetPx: imeOnlyMode ? 48 : 16
-				});
-				const handlePanelDragStart = (e) => {
-					if (e.target.closest("button")) return;
-					e.stopPropagation();
-					e.currentTarget.setPointerCapture(e.pointerId);
-					banglishPanelDragRef.current = {
-						pointerId: e.pointerId,
-						startX: e.clientX,
-						startY: e.clientY,
-						originX: activePanelPos.x,
-						originY: activePanelPos.y
-					};
-				};
-				const handlePanelDragMove = (e) => {
-					const drag = banglishPanelDragRef.current;
-					if (!drag || drag.pointerId !== e.pointerId) return;
-					e.stopPropagation();
-					const dx = e.clientX - drag.startX;
-					const dy = e.clientY - drag.startY;
-					const panelEl = banglishPanelRef.current;
-					const panelW = panelEl?.offsetWidth ?? activePanelPos.width;
-					const panelH = panelEl?.offsetHeight ?? 148;
-					const next = clampBanglishPanelPosition({
-						x: drag.originX + dx,
-						y: drag.originY + dy,
-						panelWidth: panelW,
-						panelHeight: panelH,
-						viewportWidth: window.innerWidth,
-						viewportHeight: window.innerHeight
-					});
-					setBanglishPanelPos({
-						x: next.x,
-						y: next.y,
-						width: activePanelPos.width
-					});
-				};
-				const handlePanelDragEnd = (e) => {
-					const drag = banglishPanelDragRef.current;
-					if (!drag || drag.pointerId !== e.pointerId) return;
-					e.stopPropagation();
-					banglishPanelDragRef.current = null;
-					try {
-						e.currentTarget.releasePointerCapture(e.pointerId);
-					} catch {}
-				};
-				const banglishPanelNode = banglishAddDraft ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					ref: banglishPanelRef,
-					role: "dialog",
-					"aria-label": "Add to Banglish Dictionary",
-					"data-testid": "banglish-directory-panel",
+				const kbBottomOffset = imeOnlyMode ? Math.max(260, (keyboardBoxRef.current?.offsetHeight ?? 316) + 12) : 0;
+				const banglishKbBottomOffset = (() => {
+					if (imeOnlyMode) return kbBottomOffset;
+					if (typeof window === "undefined" || !keyboardBoxRef.current) return 0;
+					const kbRect = keyboardBoxRef.current.getBoundingClientRect();
+					if (kbRect.top <= 180 || kbRect.top >= window.innerHeight) return 0;
+					return Math.max(0, Math.min(window.innerHeight - kbRect.top + 8, window.innerHeight - 270));
+				})();
+				const banglishDialogNode = banglishAddDraft ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					onClick: () => setBanglishAddDraft(null),
 					onPointerDown: (e) => e.stopPropagation(),
-					style: {
-						position: "fixed",
-						left: `${activePanelPos.x}px`,
-						top: `${activePanelPos.y}px`,
-						width: `${activePanelPos.width}px`
-					},
-					className: "z-[60] pointer-events-auto rounded-2xl bg-white border border-teal-300 shadow-[0_12px_32px_rgba(15,23,42,0.22)] p-3 space-y-2.5",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							"data-testid": "banglish-panel-drag-handle",
-							onPointerDown: handlePanelDragStart,
-							onPointerMove: handlePanelDragMove,
-							onPointerUp: handlePanelDragEnd,
-							onPointerCancel: handlePanelDragEnd,
-							title: "ড্র্যাগ করে যেকোনো স্থানে সরান",
-							className: "flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none pb-0.5 border-b border-slate-100",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-1.5 min-w-0",
+					style: banglishKbBottomOffset > 0 ? {
+						paddingBottom: `${banglishKbBottomOffset}px`,
+						paddingTop: "10px"
+					} : void 0,
+					className: `fixed inset-0 z-[120] flex items-center justify-center px-3.5 ${banglishKbBottomOffset > 0 ? "bg-slate-900/20 pointer-events-none" : "bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto"}`,
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						ref: banglishPanelRef,
+						role: "dialog",
+						"aria-modal": "true",
+						"aria-label": "Add to Banglish Dictionary",
+						"data-testid": "banglish-directory-panel",
+						onClick: (e) => e.stopPropagation(),
+						onPointerDown: (e) => e.stopPropagation(),
+						className: "pointer-events-auto w-full max-w-[340px] max-h-[calc(100vh-16px)] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start justify-between gap-2 px-4 py-2.5 border-b border-slate-100 bg-gradient-to-r from-teal-50/80 to-white",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start gap-2.5 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BookOpen, { className: "w-4 h-4" })
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+											className: "text-sm font-bold text-slate-900 leading-tight",
+											children: "Banglish Dictionary"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-slate-500 mt-0.5 leading-snug",
+											children: "নতুন Banglish ও Bangla শব্দ যোগ করুন"
+										})]
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"aria-label": "Close Banglish dictionary dialog",
+									onClick: () => setBanglishAddDraft(null),
+									className: "w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "px-4 py-2.5 space-y-2.5",
 								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-4 h-4 text-teal-600 shrink-0" }),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-										className: "text-xs font-bold text-slate-900 truncate",
-										children: "Banglish Directory Panel"
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[11px] font-semibold text-slate-500",
+											children: "ইনপুট বক্সে ট্যাপ করে লিখুন"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-2 py-0.5 shrink-0",
+											children: banglishPanelActiveField === "bangla" ? "Keyboard ▸ Bangla" : "Keyboard ▸ Banglish"
+										})]
 									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-1.5 py-0.5 shrink-0",
-										children: banglishPanelActiveField === "bangla" ? "Keyboard ▸ Bangla" : "Keyboard ▸ Banglish"
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "block",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[11px] font-bold text-slate-700 block mb-1",
+											children: "Banglish Word"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											ref: banglishPanelEnInputRef,
+											type: "text",
+											inputMode: imeOnlyMode ? "none" : void 0,
+											"data-testid": "banglish-panel-en-input",
+											value: banglishAddDraft.banglish,
+											onFocus: (e) => {
+												setBanglishPanelActiveField("banglish");
+												banglishPanelActiveFieldRef.current = "banglish";
+												banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+											},
+											onClick: (e) => {
+												setBanglishPanelActiveField("banglish");
+												banglishPanelActiveFieldRef.current = "banglish";
+												banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+											},
+											onSelect: (e) => {
+												if (isProgrammaticSelectionRef.current) return;
+												if (banglishPanelActiveFieldRef.current === "banglish") banglishDraftCursorRef.current = e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+											},
+											onChange: (e) => {
+												const nextVal = e.target.value;
+												const nextCaret = e.target.selectionStart ?? nextVal.length;
+												banglishPanelActiveFieldRef.current = "banglish";
+												banglishDraftCursorRef.current = nextCaret;
+												setBanglishAddDraft((curr) => curr ? {
+													...curr,
+													banglish: nextVal
+												} : curr);
+											},
+											placeholder: "e.g. kokhonoi",
+											className: `w-full rounded-xl border px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none transition-colors ${banglishPanelActiveField === "banglish" ? "border-teal-600 bg-white ring-2 ring-teal-500/20" : "border-slate-300 bg-slate-50"}`
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "block",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[11px] font-bold text-slate-700 block mb-1",
+											children: "Bangla Word"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											ref: banglishPanelBnInputRef,
+											type: "text",
+											inputMode: imeOnlyMode ? "none" : void 0,
+											"data-testid": "banglish-panel-bn-input",
+											value: banglishAddDraft.bangla,
+											onFocus: (e) => {
+												setBanglishPanelActiveField("bangla");
+												banglishPanelActiveFieldRef.current = "bangla";
+												banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+											},
+											onClick: (e) => {
+												setBanglishPanelActiveField("bangla");
+												banglishPanelActiveFieldRef.current = "bangla";
+												banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+											},
+											onSelect: (e) => {
+												if (isProgrammaticSelectionRef.current) return;
+												if (banglishPanelActiveFieldRef.current === "bangla") banglishDraftCursorRef.current = e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+											},
+											onChange: (e) => {
+												const nextVal = e.target.value;
+												const nextCaret = e.target.selectionStart ?? nextVal.length;
+												banglishPanelActiveFieldRef.current = "bangla";
+												banglishDraftCursorRef.current = nextCaret;
+												setBanglishAddDraft((curr) => curr ? {
+													...curr,
+													bangla: nextVal
+												} : curr);
+											},
+											placeholder: "এই কীবোর্ড দিয়ে বাংলা লিখুন",
+											className: `w-full rounded-xl border px-3 py-2 text-sm font-bold text-teal-950 focus:outline-none transition-colors ${banglishPanelActiveField === "bangla" ? "border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25" : "border-teal-300 bg-teal-50/50"}`
+										})]
 									})
 								]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								"aria-label": "Close Banglish directory panel",
-								onClick: () => setBanglishAddDraft(null),
-								className: "w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "block min-w-0",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] font-bold text-slate-700 block mb-0.5",
-										children: "Banglish Word"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										ref: banglishPanelEnInputRef,
-										type: "text",
-										inputMode: imeOnlyMode ? "none" : void 0,
-										"data-testid": "banglish-panel-en-input",
-										value: banglishAddDraft.banglish,
-										onFocus: (e) => {
-											setBanglishPanelActiveField("banglish");
-											banglishPanelActiveFieldRef.current = "banglish";
-											banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-										},
-										onClick: (e) => {
-											setBanglishPanelActiveField("banglish");
-											banglishPanelActiveFieldRef.current = "banglish";
-											banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-										},
-										onSelect: (e) => {
-											if (isProgrammaticSelectionRef.current) return;
-											if (banglishPanelActiveFieldRef.current === "banglish") banglishDraftCursorRef.current = e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-										},
-										onChange: (e) => {
-											const nextVal = e.target.value;
-											const nextCaret = e.target.selectionStart ?? nextVal.length;
-											banglishPanelActiveFieldRef.current = "banglish";
-											banglishDraftCursorRef.current = nextCaret;
-											setBanglishAddDraft((curr) => curr ? {
-												...curr,
-												banglish: nextVal
-											} : curr);
-										},
-										placeholder: "kokhonoi",
-										className: `w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none ${banglishPanelActiveField === "banglish" ? "border-teal-600 bg-white ring-2 ring-teal-500/20" : "border-slate-300 bg-slate-50"}`
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									"aria-hidden": "true",
-									className: "pb-1.5 text-base font-bold text-teal-600 select-none",
-									children: "➽"
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "block min-w-0",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[10px] font-bold text-slate-700 block mb-0.5",
-										children: "Bangla Word"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										ref: banglishPanelBnInputRef,
-										type: "text",
-										inputMode: imeOnlyMode ? "none" : void 0,
-										"data-testid": "banglish-panel-bn-input",
-										value: banglishAddDraft.bangla,
-										onFocus: (e) => {
-											setBanglishPanelActiveField("bangla");
-											banglishPanelActiveFieldRef.current = "bangla";
-											banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-										},
-										onClick: (e) => {
-											setBanglishPanelActiveField("bangla");
-											banglishPanelActiveFieldRef.current = "bangla";
-											banglishDraftCursorRef.current = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-										},
-										onSelect: (e) => {
-											if (isProgrammaticSelectionRef.current) return;
-											if (banglishPanelActiveFieldRef.current === "bangla") banglishDraftCursorRef.current = e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-										},
-										onChange: (e) => {
-											const nextVal = e.target.value;
-											const nextCaret = e.target.selectionStart ?? nextVal.length;
-											banglishPanelActiveFieldRef.current = "bangla";
-											banglishDraftCursorRef.current = nextCaret;
-											setBanglishAddDraft((curr) => curr ? {
-												...curr,
-												bangla: nextVal
-											} : curr);
-										},
-										placeholder: "এই কীবোর্ড দিয়ে বাংলা লিখুন",
-										className: `w-full rounded-xl border px-2.5 py-1.5 text-xs font-bold text-teal-950 focus:outline-none ${banglishPanelActiveField === "bangla" ? "border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25" : "border-teal-300 bg-teal-50/50"}`
-									})]
-								})
-							]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-end gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								"data-testid": "banglish-panel-cancel-btn",
-								onClick: () => setBanglishAddDraft(null),
-								className: "px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors",
-								children: "Cancel"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								"data-testid": "banglish-panel-add-btn",
-								disabled: !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim(),
-								onClick: () => {
-									const en = banglishAddDraft.banglish.trim();
-									const bn = banglishAddDraft.bangla.trim();
-									if (!en || !bn) return;
-									const added = addUserBanglishWord(en, bn);
-									setBanglishAddDraft(null);
-									if (added) showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
-									else showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
-								},
-								className: "px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-xs",
-								children: "Add"
-							})]
-						})
-					]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-end gap-2 px-4 py-2.5 border-t border-slate-100 bg-slate-50/70",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"data-testid": "banglish-panel-cancel-btn",
+									onClick: () => setBanglishAddDraft(null),
+									className: "px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer",
+									children: "Cancel"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"data-testid": "banglish-panel-add-btn",
+									disabled: !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim(),
+									onClick: () => {
+										const en = banglishAddDraft.banglish.trim();
+										const bn = banglishAddDraft.bangla.trim();
+										if (!en || !bn) return;
+										const added = addUserBanglishWord(en, bn);
+										setBanglishAddDraft(null);
+										if (added) showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
+										else showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
+									},
+									className: "px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer",
+									children: "Add"
+								})]
+							})
+						]
+					})
 				}) : null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [banglishPanelNode, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					ref: stageRef,
-					className: state.settings.floatingMode ? imeOnlyMode ? "fixed inset-0 pointer-events-none z-40" : "relative w-full h-[360px] rounded-2xl bg-slate-100/80 border border-dashed border-slate-300 overflow-hidden" : "relative w-full flex flex-col justify-end",
-					children: (() => {
-						const topShape = state.effect.keyboardTopShape ?? "rounded";
-						const outlineCfg = {
-							...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
-							...state.effect.toolbarOutline ?? {}
-						};
-						const isDualToolbarTop = topShape === "dual_toolbar_bar";
-						const isSingleDewdropTop = topShape === "single_dewdrop_bar";
-						const isDetachedTop = topShape === "pill_gap" || topShape === "twin_pods" || topShape === "floating_ribbon" || topShape === "notch_capsule";
-						const topGapPx = Math.max(2, Math.min(20, state.effect.topShapeGapPx ?? 8));
-						const topSideInsetPx = Math.max(0, Math.min(40, state.effect.topShapeSideInsetPx ?? 8));
-						const topRadiusPx = Math.max(6, Math.min(30, state.effect.topShapeRadiusPx ?? 22));
-						const matrixRadiusPx = Math.max(4, Math.min(28, state.effect.topShapeMatrixRadiusPx ?? 18));
-						const useAccentRim = state.effect.topShapeAccentRim !== false;
-						const useGlassTint = state.effect.topShapeGlassTint !== false;
-						const dockedWidthPct = Math.max(70, Math.min(100, effectiveSize.keyWidthScale ?? 100));
-						const outerShapeClass = state.settings.floatingMode ? "rounded-2xl shadow-2xl border border-white/20" : isDetachedTop ? "bg-transparent overflow-visible" : isDualToolbarTop || isSingleDewdropTop ? "rounded-t-[20px] overflow-hidden" : topShape === "crown_arch" || topShape === "scallop_lace" ? "rounded-t-[44px] overflow-hidden" : topShape === "rounded" ? "rounded-t-[26px] overflow-hidden" : topShape === "stepped_terrace" || topShape === "wave_crest" ? "rounded-t-2xl overflow-hidden" : topShape === "double_bezel" ? "ring-1 ring-inset ring-white/25 overflow-hidden" : "overflow-hidden";
-						const chamferOuterStyle = !state.settings.floatingMode && topShape === "bevel_hex" ? { clipPath: "polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%, 0 18px)" } : !state.settings.floatingMode && topShape === "stepped_terrace" ? { clipPath: "polygon(22px 0, calc(100% - 22px) 0, calc(100% - 22px) 22px, 100% 22px, 100% 100%, 0 100%, 0 22px, 22px 22px)" } : !state.settings.floatingMode && topShape === "concave_dip" ? { clipPath: "polygon(0 0, 28% 0, 42% 8px, 58% 8px, 72% 0, 100% 0, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "bracket_wing" ? { clipPath: "polygon(0 0, 26% 0, 32% 10px, 68% 10px, 74% 0, 100% 0, calc(100% - 8px) 24px, calc(100% - 8px) 100%, 8px 100%, 8px 24px)" } : !state.settings.floatingMode && topShape === "scallop_lace" ? { clipPath: "polygon(0 12px, 6% 4px, 12.5% 0, 19% 4px, 25% 11px, 31% 4px, 37.5% 0, 44% 4px, 50% 11px, 56% 4px, 62.5% 0, 69% 4px, 75% 11px, 81% 4px, 87.5% 0, 94% 4px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "cathedral_arch" ? { clipPath: "polygon(0 20px, 14% 9px, 32% 3px, 50% 0, 68% 3px, 86% 9px, 100% 20px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "chevron_crown" ? { clipPath: "polygon(0 12px, 34% 12px, 50% 0, 66% 12px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "wave_crest" ? { clipPath: "polygon(0 12px, 10% 4px, 22% 1px, 35% 6px, 48% 12px, 62% 7px, 76% 1px, 89% 5px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "double_bezel" ? { clipPath: "polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%, 0 14px)" } : {};
-						return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							ref: keyboardBoxRef,
-							className: `relative shrink-0 select-none pointer-events-auto ${outerShapeClass} ${innerContainerWidthClass} ${showAnimActive && keyboardShowTransition !== "none" ? `animate-talgol-kb-${keyboardShowTransition}` : ""}`,
-							style: {
-								...state.settings.floatingMode ? {
-									position: "absolute",
-									left: `${floatingRect.x}px`,
-									top: `${floatingRect.y}px`,
-									width: `${floatingRect.width}px`
-								} : state.settings.oneHandedMode === "off" && dockedWidthPct < 100 ? {
-									width: `${dockedWidthPct}%`,
-									marginInline: "auto"
-								} : {},
-								paddingTop: `${effectiveSize.paddingTopPx ?? 0}px`,
-								paddingBottom: `${effectiveSize.marginBottomPx}px`,
-								paddingLeft: `${effectiveSize.marginLeftPx}px`,
-								paddingRight: `${effectiveSize.marginRightPx}px`,
-								"--talgol-tr-duration": `${transitionDurationMs}ms`,
-								"--talgol-kb-show-dur": `${transitionDurationMs}ms`,
-								...chamferOuterStyle
-							},
-							children: [
-								!isDetachedTop && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeBackgroundLayer, { config: resolvedBackground }), pandoraCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PandoraAnimatedOverlay, {
-									config: pandoraCfg,
-									typingBoostNonce
-								})] }),
-								!state.settings.showSuggestionBar && outlineCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardTopOutlineEffect, {
-									config: outlineCfg,
-									topShape
-								}),
-								state.settings.floatingMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "relative z-20 h-6 px-2 bg-slate-950/75 backdrop-blur-md text-white flex items-center justify-between gap-2 border-b border-white/10",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										onPointerDown: (e) => startFloatingInteraction("move", e),
-										className: "flex-1 h-full flex items-center gap-1.5 cursor-grab active:cursor-grabbing touch-none",
-										title: "ড্র্যাগ করে যেকোনো জায়গায় সরান",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { className: "w-3 h-3 text-teal-400 shrink-0" }),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-3.5 h-3.5 opacity-80 shrink-0" }),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-												className: "text-[10px] font-semibold tracking-tight opacity-85 truncate",
-												children: [
-													"Move · ",
-													Math.round(floatingRect.width),
-													"×",
-													Math.round(floatingRect.heightScale * 100),
-													"%"
-												]
-											})
-										]
+				const rankBoostDialogNode = pendingRankBoost ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+					onClick: () => setPendingRankBoost(null),
+					onPointerDown: (e) => e.stopPropagation(),
+					style: imeOnlyMode ? {
+						paddingBottom: `${kbBottomOffset}px`,
+						paddingTop: "12px"
+					} : void 0,
+					className: `fixed inset-0 z-[125] flex items-center justify-center px-3.5 ${imeOnlyMode ? "bg-slate-900/35 pointer-events-none" : "bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto"}`,
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						ref: rankBoostDialogRef,
+						role: "dialog",
+						"aria-modal": "true",
+						"aria-label": "Save or increase suggestion rank",
+						"data-testid": "rank-boost-dialog",
+						onClick: (e) => e.stopPropagation(),
+						onPointerDown: (e) => e.stopPropagation(),
+						className: "pointer-events-auto w-full max-w-[330px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 to-white",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-start gap-2.5 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-4 h-4 stroke-[2.5]" })
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center gap-1 shrink-0",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											"data-testid": "floating-reset-btn",
-											onClick: () => {
-												const stage = getStageSize();
-												const boxH = keyboardBoxRef.current?.offsetHeight ?? 270;
-												const safeY = imeOnlyMode ? Math.max(Math.round(stage.height * .35), stage.height - boxH - 20) : 48;
-												const reset = {
-													x: 16,
-													y: Math.max(0, safeY),
-													width: 320,
-													heightScale: 1
-												};
-												setFloatingRect(reset);
-												onUpdateState((prev) => ({
-													...prev,
-													settings: {
-														...prev.settings,
-														floatingX: reset.x,
-														floatingY: reset.y,
-														floatingWidthPx: reset.width,
-														floatingHeightScale: reset.heightScale
-													}
-												}));
-											},
-											className: "w-5 h-5 rounded hover:bg-white/15 flex items-center justify-center",
-											title: "Reset Position & Size",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3 h-3" })
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-											type: "button",
-											"data-testid": "floating-dock-btn",
-											onClick: () => {
-												const reset = {
-													x: 16,
-													y: imeOnlyMode ? 180 : 48,
-													width: 320,
-													heightScale: 1
-												};
-												setFloatingRect(reset);
-												if (imeOnlyMode) getNativeImeConnection()?.setFloatingBounds?.(false, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
-												onUpdateState((prev) => ({
-													...prev,
-													settings: {
-														...prev.settings,
-														floatingMode: false,
-														floatingX: reset.x,
-														floatingY: reset.y,
-														floatingWidthPx: reset.width,
-														floatingHeightScale: reset.heightScale
-													}
-												}));
-												showToast("Floating Mode Off (Docked)");
-											},
-											className: "h-5 px-2 rounded bg-teal-500/90 hover:bg-teal-400 text-slate-950 text-[10px] font-bold flex items-center gap-1",
-											title: "Exit Floating Mode & Dock Keyboard",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Dock" })]
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+											className: "text-sm font-bold text-slate-900 leading-tight",
+											children: "Save or Increase Rank"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-slate-500 mt-0.5 leading-snug",
+											children: pendingRankBoost.lang === "banglish" ? "Banglish suggestion priority" : pendingRankBoost.lang === "bn" ? "বাংলা suggestion priority" : "English suggestion priority"
 										})]
 									})]
-								}),
-								(() => {
-									const buddyConfig = state.effect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
-									const buddyEnabled = buddyConfig.buddyEnabled !== false;
-									const activeSlots = (buddyConfig.buddySlots && buddyConfig.buddySlots.length > 0 ? buddyConfig.buddySlots : [{
-										id: buddyConfig.buddy || "talgol_photo_boy",
-										enabled: true,
-										outfit: buddyConfig.buddyOutfit || "none",
-										outfitColor: buddyConfig.buddyOutfitColor || "#7C3AED",
-										primaryColor: buddyConfig.buddyColor || "#38BDF8",
-										hatEnabled: buddyConfig.buddyHatEnabled || false,
-										hat: buddyConfig.buddyAccessory || "cap",
-										hatColor: buddyConfig.buddyHatColor || "#F59E0B",
-										glassesEnabled: buddyConfig.buddyGlassesEnabled || false,
-										glassesStyle: buddyConfig.buddyGlassesStyle || "cool_shades",
-										glassesColor: buddyConfig.buddyGlassesColor || "#0F172A",
-										extraAccessory: buddyConfig.buddyExtraAccessory || "none",
-										animationPreset: buddyConfig.buddyAnimationPreset || "auto_smart"
-									}]).filter((s) => s.enabled !== false).slice(0, 3);
-									if (!buddyEnabled || activeSlots.length === 0 || buddyConfig.buddyPlacement === "beside") return null;
-									const hasWideGamer = activeSlots.some((s) => isWideGamerBuddy(normalizeBuddyId(s.id)));
-									const deskBarH = Math.max(hasWideGamer ? 44 : 28, Math.min(110, buddyConfig.buddyHeightPx ?? 48));
-									const scaleFactor = buddyConfig.buddySizeScale ?? 1;
-									const renderedBuddyH = Math.max(24, Math.round(deskBarH * scaleFactor));
-									const renderedBuddyW = Math.max(hasWideGamer ? 96 : 44, Math.round((buddyConfig.buddyWidthPx ?? 92) * scaleFactor));
-									const alignmentClass = buddyConfig.buddyPosition === "left" ? "justify-start pl-4" : buddyConfig.buddyPosition === "right" ? "justify-end pr-4" : buddyConfig.buddyPosition === "dynamic_random" ? dynamicBuddyPos === "left" ? "justify-start pl-6" : dynamicBuddyPos === "right" ? "justify-end pr-6" : "justify-center" : "justify-center";
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: `relative z-20 w-full flex items-end ${alignmentClass} overflow-visible transition-all duration-300 pointer-events-none select-none`,
-										style: {
-											height: `${deskBarH}px`,
-											marginBottom: `${buddyConfig.buddyOffsetAboveOutlinePx ?? 0}px`
-										},
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "flex items-end gap-2.5 px-3 overflow-visible",
-											children: activeSlots.map((slot, sIdx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DeskBuddyRenderer, {
-												buddyId: slot.id,
-												sizePx: renderedBuddyH,
-												widthPx: renderedBuddyW,
-												primaryColor: slot.primaryColor,
-												outfit: slot.outfit,
-												outfitColor: slot.outfitColor,
-												hatEnabled: slot.hatEnabled,
-												hat: slot.hat,
-												hatColor: slot.hatColor,
-												glassesEnabled: slot.glassesEnabled,
-												glassesStyle: slot.glassesStyle,
-												glassesColor: slot.glassesColor,
-												isTyping: isBuddyTyping,
-												typingSpeedCps: buddyTypingSpeed,
-												typingZone: buddyTypingZone,
-												typingXPct: buddyTypingXPct,
-												idleSubState: buddyIdleSubState,
-												functionalReaction: buddyFunctionalReaction,
-												activeActivity: buddyActiveActivity,
-												animationSpeed: buddyConfig.buddyAnimationSpeed ?? 1
-											}, `above-slot-${sIdx}-${slot.id}`))
-										})
-									});
-								})(),
-								isDualToolbarTop && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && (() => {
-									const orderedTools = getEffectiveSuggestionToolOrder(state.settings.suggestionToolOrder, state.settings.customSuggestionTools).filter((id) => isSuggestionToolVisible(id, state.settings.hiddenSuggestionTools));
-									const dewBubbleClass = "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(14,165,233,0.22)]";
-									const dewBubbleBg = { background: "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.92) 0%, rgba(186,230,253,0.68) 60%, rgba(56,189,248,0.42) 100%)" };
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "relative z-10 mx-1.5 mt-1.5 mb-1.5 px-2 sm:px-2.5 py-1 rounded-full flex items-center gap-1.5",
-										style: {
-											background: "linear-gradient(180deg, rgba(228, 247, 255, 0.90) 0%, rgba(160, 222, 255, 0.80) 52%, rgba(212, 243, 255, 0.88) 100%)",
-											border: "1.6px solid rgba(255, 255, 255, 0.94)",
-											boxShadow: "inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1.5px 0 rgba(56, 189, 248, 0.62), 0 4px 12px rgba(14, 165, 233, 0.24)",
-											backdropFilter: "blur(14px) saturate(155%)",
-											WebkitBackdropFilter: "blur(14px) saturate(155%)"
-										},
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center gap-1 sm:gap-1.5 shrink-0",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-												type: "button",
-												"aria-label": "TalGol Keyboard Home",
-												onClick: () => {
-													if (activeSubPanel !== "none" || activeLayout.category !== "custom") {
-														setActiveSubPanel("none");
-														setToolsVisible(false);
-														if (activeLayout.category !== "custom") switchLayoutByCategory("main");
-													} else if (!imeOnlyMode) onNavigateTab("home");
-												},
-												className: "group flex items-center gap-1 sm:gap-1.5 text-left rounded-full pr-0.5 transition-transform active:scale-95",
-												title: "TalGol Keyboard",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropTalGolEmblemSvg, { className: "w-7 h-7 sm:w-8 sm:h-8" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "hidden sm:flex flex-col leading-none",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "text-[13px] font-extrabold italic tracking-tight bg-gradient-to-r from-blue-700 via-indigo-600 to-orange-500 bg-clip-text text-transparent drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]",
-														children: "TalGol"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "text-[9px] font-bold text-slate-900 tracking-tight -mt-0.5",
-														children: "Keyboard"
-													})]
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "w-[1.5px] h-5 sm:h-6 bg-blue-950/35 rounded-full mx-0.5 shrink-0",
-												"aria-hidden": "true"
-											})]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5",
-											"data-testid": "dual-top-tools-strip",
-											children: orderedTools.map((toolId) => {
-												switch (toolId) {
-													case "voice_lang": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => onUpdateState((prev) => ({
-															...prev,
-															settings: {
-																...prev.settings,
-																voiceLang: prev.settings.voiceLang === "bn-BD" ? "en-US" : "bn-BD"
-															}
-														})),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} text-[9px] font-extrabold text-sky-950`,
-														title: "Switch Voice Language (Bangla / English)",
-														children: state.settings.voiceLang === "bn-BD" ? "বাংলা" : "EN"
-													}, toolId);
-													case "voice_mic": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: isListening ? stopVoiceInput : startVoiceInput,
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${isListening ? "ring-2 ring-rose-400 scale-105" : ""}`,
-														title: "Voice Input",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, {
-															className: "w-4 h-4",
-															active: isListening
-														})
-													}, toolId);
-													case "voice_eraser": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: eraseVoiceTypedText,
-														style: dewBubbleBg,
-														className: dewBubbleClass,
-														title: "Voice Text Eraser",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "task_menu": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"data-testid": "toolbar-task-menu-btn",
-														"aria-label": "Task Menu",
-														onClick: () => {
-															setToolsVisible(false);
-															setActiveSubPanel((p) => p === "task_menu" ? "none" : "task_menu");
-														},
-														className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/80 shadow-[0_2px_6px_rgba(37,99,235,0.28),inset_0_1px_1px_rgba(255,255,255,0.85)] hover:brightness-105",
-														style: { background: "linear-gradient(135deg, #60A5FA 0%, #3B82F6 50%, #6366F1 100%)" },
-														title: "Task Menu",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-3.5 h-3.5 text-white drop-shadow-xs" })
-													}, toolId);
-													case "ai_studio": return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-														type: "button",
-														"data-testid": "toolbar-ai-studio-btn",
-														"aria-label": "TalGol AI Studio",
-														onClick: () => {
-															setToolsVisible(false);
-															setActiveSubPanel((p) => p === "ai_studio" ? "none" : "ai_studio");
-														},
-														className: "group px-1.5 h-7 sm:h-8 rounded-full flex items-center justify-center gap-0.5 shrink-0 transition-transform active:scale-90 shadow-[0_2px_8px_rgba(124,58,237,0.45),inset_0_1px_1px_rgba(255,255,255,0.65)] border border-white/60 hover:brightness-110",
-														style: { background: "linear-gradient(135deg, #22D3EE 0%, #6366F1 52%, #A855F7 100%)" },
-														title: "TalGol AI Studio",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-yellow-200 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "text-[10px] font-black tracking-tight text-white leading-none drop-shadow-sm",
-															children: "AI"
-														})]
-													}, toolId);
-													case "emoji": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "Dewdrop Emoji Panel",
-														onClick: () => {
-															setToolsVisible(false);
-															setActiveSubPanel((p) => p === "emoji" ? "none" : "emoji");
-														},
-														className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "emoji" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
-														title: "Emoji & Stickers",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropEmojiBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}, toolId);
-													case "clipboard": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "Dewdrop Clipboard",
-														onClick: () => {
-															setToolsVisible(false);
-															setActiveSubPanel((p) => p === "clipboard" ? "none" : "clipboard");
-														},
-														className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "clipboard" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
-														title: "Clipboard",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropClipboardBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}, toolId);
-													case "numpad": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "main" : "numpad"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Numpad",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NumpadGridSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "numpad2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.subCategory === "numpad_bengali" ? "main" : "numpadBengali"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.subCategory === "numpad_bengali" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Numpad 2 (Bangla)",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Numpad2BanglaSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "symbol": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "main" : "symbol"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Symbol 1",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolPrimarySvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "symbol2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.subCategory === "symbol_2" ? "main" : "symbol2"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.subCategory === "symbol_2" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Symbol 2",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolExtendedSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "phone": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} text-sky-950 ${activeLayout.category === "phone" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Phone / Quick Panel",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3.5 h-3.5" })
-													}, toolId);
-													case "themes": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "Dewdrop Switch Theme",
-														onClick: () => {
-															setToolsVisible(false);
-															if (!imeOnlyMode) onNavigateTab("talgol_themes");
-															else switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone");
-														},
-														className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90",
-														title: "TalGol Themes",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropPaletteBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}, toolId);
-													case "calculator": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "calculator" ? "main" : "calculator"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.category === "calculator" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Calculator",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CalcGemSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "edit": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "main" : "edit"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Text Edit Pad",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditNibSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "edit2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "main" : "edit2"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Text Edit Pad2",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditPad2Svg, { className: "w-4 h-4" })
-													}, toolId);
-													case "layout_picker": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => {
-															setToolsVisible(false);
-															executeAction("Open layout picker");
-														},
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${activeSubPanel === "layout_picker" ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Layout Picker",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutBlocksSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "shortcuts": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "Dewdrop Text Stickers & Shortcuts",
-														onClick: () => {
-															setToolsVisible(false);
-															setEmojiCategory("smileys");
-															setActiveSubPanel((p) => p === "shortcuts" ? "none" : "shortcuts");
-														},
-														className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "shortcuts" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
-														title: "Text Shortcuts & GIF Stickers",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropGifBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}, toolId);
-													case "resize": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => executeAction("TOGGLE_RESIZE"),
-														style: dewBubbleBg,
-														className: `${dewBubbleClass} ${resizeInlineOpen ? "ring-2 ring-white scale-105" : ""}`,
-														title: "Resize Keyboard",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResizeKeyboardSvg, { className: "w-4 h-4" })
-													}, toolId);
-													case "home": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "Dewdrop Keyboard Settings",
-														onClick: () => {
-															if (!imeOnlyMode) onNavigateTab("settings");
-															else onNavigateTab("home");
-														},
-														className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90",
-														title: "Keyboard Settings & Home",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropSettingsBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}, toolId);
-													default: {
-														const customTool = (state.settings.customSuggestionTools ?? []).find((c) => c.id === toolId);
-														if (!customTool) return null;
-														return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: () => executeCustomSuggestionTool(customTool),
-															style: dewBubbleBg,
-															className: `${dewBubbleClass} text-sky-950`,
-															title: customTool.label,
-															children: renderSuggestionCustomToolIcon(customTool.iconId, "w-3.5 h-3.5")
-														}, toolId);
-													}
-												}
-											})
-										})]
-									});
-								})(),
-								activeSubPanel === "ai_studio" && aiTypingMode !== "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									"data-testid": "ai-kbd-typing-bar",
-									onPointerDown: (e) => e.stopPropagation(),
-									className: "relative z-20 flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F8FAFC] border-b border-slate-200/90 text-slate-900 shadow-sm",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-											type: "button",
-											"data-testid": "ai-kbd-back-btn",
-											onClick: () => setAiTypingMode("none"),
-											"aria-label": "Back to AI menu",
-											className: "h-7 px-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-[10.5px] font-semibold flex items-center gap-1 shrink-0 active:scale-95",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "AI" })]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											"data-testid": "ai-kbd-typing-input",
-											value: aiTypingMode === "prompt" ? aiPromptDraft : aiChatDraft,
-											onChange: (e) => aiTypingMode === "prompt" ? setAiPromptDraft(e.target.value) : setAiChatDraft(e.target.value),
-											onKeyDown: (e) => {
-												e.stopPropagation();
-												if (e.key === "Enter") {
-													const target = aiTypingMode;
-													setAiTypingMode("none");
-													setAiAutoRunAction(target);
-												}
-											},
-											placeholder: aiTypingMode === "prompt" ? "কিবোর্ডে আপনার AI নির্দেশ লিখুন..." : "কিবোর্ডে আপনার প্রশ্ন লিখুন...",
-											className: "flex-1 min-w-0 h-7 px-2.5 rounded-lg bg-white border border-indigo-300 text-[11.5px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 select-text touch-auto"
-										}),
-										(aiTypingMode === "prompt" ? aiPromptDraft : aiChatDraft).length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => aiTypingMode === "prompt" ? setAiPromptDraft("") : setAiChatDraft(""),
-											"aria-label": "Clear AI input",
-											className: "w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center shrink-0",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-											type: "button",
-											"data-testid": "ai-kbd-run-btn",
-											onClick: () => {
-												const target = aiTypingMode;
-												setAiTypingMode("none");
-												setAiAutoRunAction(target);
-											},
-											className: "h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold flex items-center gap-1 shrink-0 active:scale-95",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: aiTypingMode === "prompt" ? "Run" : "Send" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3 h-3 stroke-[2.5]" })]
-										})
-									]
-								}),
-								state.settings.showSuggestionBar && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && (() => {
-									const sugCfg = {
-										...DEFAULT_SUGGESTION_BAR_CONFIG,
-										...state.effect.suggestionBarConfig ?? {}
-									};
-									const suggestionBarH = Math.max(24, Math.round(effectiveSize.suggestionBarHeightPx * activeHeightScale));
-									const barBtnSize = Math.max(20, Math.min(36, suggestionBarH - 8));
-									const isCompactBar = suggestionBarH <= 33;
-									const isTallBar = suggestionBarH >= 54;
-									const systemPrefersDark = typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches !== false;
-									const sugVisuals = resolveSuggestionBarVisuals(sugCfg, activeTheme, systemPrefersDark);
-									const barContainerStyle = {
-										height: `${suggestionBarH}px`,
-										minHeight: `${suggestionBarH}px`,
-										...sugVisuals.barStyle
-									};
-									const entranceAnimClass = sugCfg.entranceAnimation && sugCfg.entranceAnimation !== "none" ? `animate-talgol-sug-${sugCfg.entranceAnimation}` : "";
-									const isLightBar = sugVisuals.isLightBar;
-									const bnSugFont = resolveSuggestionFont(sugCfg.bnFontFamily, state.customFonts ?? []);
-									const enSugFont = resolveSuggestionFont(sugCfg.enFontFamily, state.customFonts ?? []);
-									const customSugFontSize = sugCfg.fontSizePx;
-									const chipBaseClass = sugCfg.visualStyle === "claymorphism_3d" || sugVisuals.themeDef?.light.is3D ? "rounded-xl active:translate-y-[2px]" : sugCfg.visualStyle === "cyberpunk_neon" ? "rounded-lg hover:brightness-110" : "rounded-xl hover:brightness-105";
-									const detachedBarSideMargin = topShape === "notch_capsule" ? Math.max(26, topSideInsetPx + 22) : topShape === "floating_ribbon" ? Math.max(18, topSideInsetPx + 14) : topSideInsetPx;
-									const detachedBarRadius = topShape === "notch_capsule" ? 999 : topShape === "pill_gap" || topShape === "floating_ribbon" || topShape === "twin_pods" ? Math.max(18, topRadiusPx) : Math.min(20, topRadiusPx);
-									const isDewdropDividerBar = isDualToolbarTop || isSingleDewdropTop || sugVisuals.themeDef?.id === "dewdrop_nature_glass";
-									const detachedBarEnhancement = isDetachedTop ? {
-										marginLeft: `${detachedBarSideMargin}px`,
-										marginRight: `${detachedBarSideMargin}px`,
-										marginBottom: `${topGapPx}px`,
-										...topShape === "floating_ribbon" ? {
-											height: `${Math.max(24, suggestionBarH - 6)}px`,
-											minHeight: `${Math.max(24, suggestionBarH - 6)}px`
-										} : {},
-										borderRadius: `${detachedBarRadius}px`,
-										border: useAccentRim ? `1.5px solid ${activeTheme.accentColor}99` : "1px solid rgba(255,255,255,0.24)",
-										boxShadow: useAccentRim ? `0 6px 18px rgba(2,6,23,0.28), 0 0 12px ${activeTheme.accentColor}38, inset 0 1px 0 rgba(255,255,255,0.34)` : useGlassTint ? "0 8px 20px rgba(2,6,23,0.24), inset 0 1px 0 rgba(255,255,255,0.28)" : "0 4px 12px rgba(2,6,23,0.18)",
-										...useGlassTint ? {
-											backdropFilter: "blur(16px) saturate(160%)",
-											WebkitBackdropFilter: "blur(16px) saturate(160%)"
-										} : {}
-									} : isDualToolbarTop || isSingleDewdropTop ? {
-										marginLeft: "6px",
-										marginRight: "6px",
-										marginTop: isSingleDewdropTop ? "6px" : void 0,
-										marginBottom: "6px",
-										height: `${Math.max(isSingleDewdropTop ? 38 : 34, suggestionBarH)}px`,
-										minHeight: `${Math.max(isSingleDewdropTop ? 38 : 34, suggestionBarH)}px`,
-										borderRadius: "999px",
-										background: isSingleDewdropTop || isDualToolbarTop ? "linear-gradient(180deg, rgba(228, 247, 255, 0.92) 0%, rgba(160, 222, 255, 0.84) 52%, rgba(212, 243, 255, 0.90) 100%)" : barContainerStyle.background,
-										border: "1.6px solid rgba(255, 255, 255, 0.94)",
-										boxShadow: "inset 0 1.5px 0 rgba(255,255,255,0.96), inset 0 -1.5px 0 rgba(56,189,248,0.62), 0 4px 12px rgba(14,165,233,0.22)",
-										backdropFilter: "blur(14px) saturate(155%)",
-										WebkitBackdropFilter: "blur(14px) saturate(155%)"
-									} : {};
-									const renderSugParticles = () => {
-										const pk = sugVisuals.particleKind;
-										if (pk === "none") return null;
-										if (pk === "sparkles" || pk === "stars") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "pointer-events-none absolute inset-0 overflow-hidden opacity-85 z-0",
-											children: [
-												16,
-												37,
-												61,
-												82
-											].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "absolute text-[9px] text-amber-200 animate-talgol-sug-particle",
-												style: {
-													left: `${lp}%`,
-													top: idx % 2 === 0 ? "20%" : "56%",
-													animationDelay: `${idx * .45}s`
-												},
-												children: pk === "stars" ? "★" : "✦"
-											}, lp))
-										});
-										if (pk === "bubbles" || pk === "embers") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "pointer-events-none absolute inset-0 overflow-hidden opacity-75 z-0",
-											children: [
-												14,
-												34,
-												62,
-												85
-											].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "absolute rounded-full animate-talgol-sug-particle",
-												style: {
-													left: `${lp}%`,
-													bottom: "4px",
-													width: `${5 + idx % 2 * 2}px`,
-													height: `${5 + idx % 2 * 2}px`,
-													background: pk === "embers" ? idx % 2 === 0 ? "#FDE047" : "#FB923C" : "rgba(255,255,255,0.38)",
-													border: pk === "bubbles" ? "1px solid rgba(255,255,255,0.65)" : void 0,
-													animationDelay: `${idx * .45}s`
-												}
-											}, lp))
-										});
-										if (pk === "sakura") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "pointer-events-none absolute inset-0 overflow-hidden opacity-80 z-0",
-											children: [
-												18,
-												46,
-												74,
-												90
-											].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "absolute w-2.5 h-1.5 rounded-full bg-pink-300/80 animate-talgol-sug-particle",
-												style: {
-													left: `${lp}%`,
-													top: "22%",
-													transform: `rotate(${25 + idx * 24}deg)`,
-													animationDelay: `${idx * .5}s`
-												}
-											}, lp))
-										});
-										if (pk === "scanline") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "pointer-events-none absolute inset-y-0 left-0 w-16 animate-talgol-sug-scanline opacity-60 z-0",
-											style: { background: `linear-gradient(90deg, transparent, ${sugVisuals.accentColor}66, transparent)` }
-										});
-										return null;
-									};
-									return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										onPointerDown: (e) => {
-											if (!state.settings.deskBarCursorGestureEnabled) return;
-											deskBarGestureRef.current = {
-												pointerId: e.pointerId,
-												startX: e.clientX,
-												startY: e.clientY,
-												lastX: e.clientX,
-												lastY: e.clientY
-											};
-										},
-										onPointerMove: (e) => {
-											if (!state.settings.deskBarCursorGestureEnabled) return;
-											const dg = deskBarGestureRef.current;
-											if (!dg || dg.pointerId !== e.pointerId) return;
-											const dx = e.clientX - dg.lastX;
-											const dy = e.clientY - dg.lastY;
-											if (Math.abs(dx) >= 14) {
-												const steps = Math.trunc(dx / 14);
-												if (steps !== 0) {
-													dg.lastX += steps * 14;
-													const dir = steps > 0 ? 1 : -1;
-													for (let i = 0; i < Math.abs(steps); i += 1) moveCursorByStep(dir);
-												}
-											}
-											if (Math.abs(dy) >= 20) {
-												const dir = dy < 0 ? "Up" : "Down";
-												dg.lastY = e.clientY;
-												executeAction(dir);
-											}
-										},
-										onPointerUp: () => {
-											deskBarGestureRef.current = null;
-										},
-										onPointerCancel: () => {
-											deskBarGestureRef.current = null;
-										},
-										className: `relative z-10 flex items-center gap-1.5 px-2 ${isDetachedTop ? "overflow-visible" : isDualToolbarTop || isSingleDewdropTop ? "rounded-full overflow-hidden" : topShape === "crown_arch" || topShape === "scallop_lace" ? "rounded-t-[44px] overflow-hidden" : topShape === "rounded" ? "rounded-t-[26px] overflow-hidden" : topShape === "stepped_terrace" || topShape === "wave_crest" ? "rounded-t-2xl overflow-hidden" : "overflow-hidden"} ${sugVisuals.barAnimClass} ${sugCfg.visualStyle === "cyberpunk_neon" ? "animate-talgol-cyber-glow" : activeTheme.suggestionBar.animation === "shimmer" ? "animate-talgol-shimmer" : activeTheme.suggestionBar.animation === "pulse_glow" ? "animate-pulse" : ""}`,
-										style: {
-											...barContainerStyle,
-											...detachedBarEnhancement
-										},
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"aria-label": "Close rank dialog",
+									onClick: () => setPendingRankBoost(null),
+									className: "w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "px-4 py-3.5 space-y-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2.5",
+									children: [pendingRankBoost.query ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-xs font-semibold text-slate-600 truncate max-w-[110px]",
+										children: pendingRankBoost.query
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-indigo-500 font-bold text-sm shrink-0",
+										children: "➽"
+									})] }) : null, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										"data-testid": "rank-boost-target-word",
+										className: "text-base font-extrabold text-indigo-950 truncate",
+										children: pendingRankBoost.word
+									})]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center justify-between gap-2 text-[11px] text-slate-600",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: pendingRankBoost.query ? `"${pendingRankBoost.query}" লিখলে এই শব্দটি সবার আগে আসবে।` : "এই শব্দটি suggestion bar-এ সবার আগে আসবে।" }), pendingRankBoost.currentRank > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "shrink-0 font-mono-tabular font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md px-1.5 py-0.5",
 										children: [
-											renderSugParticles(),
-											outlineCfg.enabled && !isDualToolbarTop && !isSingleDewdropTop && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardTopOutlineEffect, {
-												config: outlineCfg,
-												topShape
-											}),
-											activeTheme.suggestionBar.mediaType === "gif" && activeTheme.suggestionBar.mediaUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-												src: activeTheme.suggestionBar.mediaUrl,
-												alt: "Suggestion bar animation",
-												className: "absolute inset-0 h-full w-full object-cover opacity-35 pointer-events-none"
-											}),
-											activeTheme.suggestionBar.mediaType === "video" && activeTheme.suggestionBar.mediaUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("video", {
-												src: activeTheme.suggestionBar.mediaUrl,
-												autoPlay: true,
-												loop: true,
-												muted: true,
-												playsInline: true,
-												className: "absolute inset-0 h-full w-full object-cover opacity-35 pointer-events-none"
-											}),
-											(() => {
-												const canReturnToMain = activeSubPanel !== "none" || activeLayout.category !== "custom";
-												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "relative z-10 flex items-center gap-1 shrink-0",
-													children: [isSingleDewdropTop && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														"aria-label": "TalGol Keyboard Home",
-														onClick: () => {
-															if (canReturnToMain) {
-																setActiveSubPanel("none");
-																setToolsVisible(false);
-																if (activeLayout.category !== "custom") switchLayoutByCategory("main");
-															} else if (!imeOnlyMode) onNavigateTab("home");
-														},
-														className: "group flex items-center justify-center rounded-full transition-transform active:scale-95",
-														title: "TalGol Keyboard",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropTalGolEmblemSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => {
-															if (canReturnToMain) {
-																setActiveSubPanel("none");
-																setToolsVisible(false);
-																if (activeLayout.category !== "custom") switchLayoutByCategory("main");
-																return;
-															}
-															setToolsVisible((v) => !v);
-														},
-														title: canReturnToMain ? "Back to Main Keyboard" : "Toggle Suggestion Bar Tools & Voice Input",
-														style: isDualToolbarTop || isSingleDewdropTop ? {
-															width: `${Math.max(24, barBtnSize)}px`,
-															height: `${Math.max(24, barBtnSize)}px`,
-															background: "linear-gradient(180deg, rgba(196, 181, 253, 0.94) 0%, rgba(139, 92, 246, 0.88) 100%)",
-															border: "1.2px solid rgba(255, 255, 255, 0.85)",
-															boxShadow: "inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(109,40,217,0.32)"
-														} : {
-															width: `${barBtnSize}px`,
-															height: `${barBtnSize}px`
-														},
-														className: `group relative z-10 flex items-center justify-center shrink-0 transition-all ${isDualToolbarTop || isSingleDewdropTop ? "rounded-full text-white hover:brightness-110" : topShape === "twin_pods" ? "rounded-full bg-white/20 border border-white/30 shadow-sm px-2" : "rounded-lg"} ${isDualToolbarTop || isSingleDewdropTop ? "" : isLightBar ? "hover:bg-black/10" : "hover:bg-white/15"}`,
-														children: isDualToolbarTop || isSingleDewdropTop ? canReturnToMain || toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-4 h-4 text-white drop-shadow-sm" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4 text-white drop-shadow-sm" }) : canReturnToMain || toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: `w-4 h-4 ${iconStrokeClass}` }) : sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MagicWandSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: `w-4 h-4 ${iconStrokeClass}` })
-													})]
-												});
-											})(),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "relative z-10 flex-1 h-full flex items-center gap-1.5 overflow-x-auto no-scrollbar",
-												children: isListening ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-2 w-full min-w-max px-1",
+											"#",
+											pendingRankBoost.currentRank,
+											"→",
+											pendingRankBoost.currentRank + 1
+										]
+									})]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/70",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"data-testid": "rank-boost-cancel-btn",
+									onClick: () => setPendingRankBoost(null),
+									className: "px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer",
+									children: "Cancel"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									"data-testid": "rank-boost-confirm-btn",
+									onClick: () => {
+										const target = pendingRankBoost;
+										setPendingRankBoost(null);
+										const res = saveOrIncreaseSuggestionRank(target.lang, target.query, target.word);
+										showToast(target.query ? `"${target.query} ➽ ${target.word}" সেভ হয়েছে (Rank ${res.rank}) — এখন সবার আগে আসবে` : `"${target.word}" এর rank বেড়েছে (${res.rank})`);
+									},
+									className: "px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer",
+									children: "Save or Increase Rank"
+								})]
+							})
+						]
+					})
+				}) : null;
+				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+					typeof document !== "undefined" && banglishDialogNode ? (0, import_react_dom.createPortal)(banglishDialogNode, document.body) : banglishDialogNode,
+					typeof document !== "undefined" && rankBoostDialogNode ? (0, import_react_dom.createPortal)(rankBoostDialogNode, document.body) : rankBoostDialogNode,
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						ref: stageRef,
+						className: state.settings.floatingMode ? imeOnlyMode ? "fixed inset-0 pointer-events-none z-40" : "relative w-full h-[360px] rounded-2xl bg-slate-100/80 border border-dashed border-slate-300 overflow-hidden" : "relative w-full flex flex-col justify-end",
+						children: (() => {
+							const topShape = state.effect.keyboardTopShape ?? "rounded";
+							const outlineCfg = {
+								...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
+								...state.effect.toolbarOutline ?? {}
+							};
+							const isDualToolbarTop = topShape === "dual_toolbar_bar";
+							const isSingleDewdropTop = topShape === "single_dewdrop_bar";
+							const isDetachedTop = topShape === "pill_gap" || topShape === "twin_pods" || topShape === "floating_ribbon" || topShape === "notch_capsule";
+							const topGapPx = Math.max(2, Math.min(20, state.effect.topShapeGapPx ?? 8));
+							const topSideInsetPx = Math.max(0, Math.min(40, state.effect.topShapeSideInsetPx ?? 8));
+							const topRadiusPx = Math.max(6, Math.min(30, state.effect.topShapeRadiusPx ?? 22));
+							const matrixRadiusPx = Math.max(4, Math.min(28, state.effect.topShapeMatrixRadiusPx ?? 18));
+							const useAccentRim = state.effect.topShapeAccentRim !== false;
+							const useGlassTint = state.effect.topShapeGlassTint !== false;
+							const dockedWidthPct = Math.max(70, Math.min(100, effectiveSize.keyWidthScale ?? 100));
+							const outerShapeClass = state.settings.floatingMode ? "rounded-2xl shadow-2xl border border-white/20" : isDetachedTop ? "bg-transparent overflow-visible" : isDualToolbarTop || isSingleDewdropTop ? "rounded-t-[20px] overflow-hidden" : topShape === "crown_arch" || topShape === "scallop_lace" ? "rounded-t-[44px] overflow-hidden" : topShape === "rounded" ? "rounded-t-[26px] overflow-hidden" : topShape === "stepped_terrace" || topShape === "wave_crest" ? "rounded-t-2xl overflow-hidden" : topShape === "double_bezel" ? "ring-1 ring-inset ring-white/25 overflow-hidden" : "overflow-hidden";
+							const chamferOuterStyle = !state.settings.floatingMode && topShape === "bevel_hex" ? { clipPath: "polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%, 0 18px)" } : !state.settings.floatingMode && topShape === "stepped_terrace" ? { clipPath: "polygon(22px 0, calc(100% - 22px) 0, calc(100% - 22px) 22px, 100% 22px, 100% 100%, 0 100%, 0 22px, 22px 22px)" } : !state.settings.floatingMode && topShape === "concave_dip" ? { clipPath: "polygon(0 0, 28% 0, 42% 8px, 58% 8px, 72% 0, 100% 0, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "bracket_wing" ? { clipPath: "polygon(0 0, 26% 0, 32% 10px, 68% 10px, 74% 0, 100% 0, calc(100% - 8px) 24px, calc(100% - 8px) 100%, 8px 100%, 8px 24px)" } : !state.settings.floatingMode && topShape === "scallop_lace" ? { clipPath: "polygon(0 12px, 6% 4px, 12.5% 0, 19% 4px, 25% 11px, 31% 4px, 37.5% 0, 44% 4px, 50% 11px, 56% 4px, 62.5% 0, 69% 4px, 75% 11px, 81% 4px, 87.5% 0, 94% 4px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "cathedral_arch" ? { clipPath: "polygon(0 20px, 14% 9px, 32% 3px, 50% 0, 68% 3px, 86% 9px, 100% 20px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "chevron_crown" ? { clipPath: "polygon(0 12px, 34% 12px, 50% 0, 66% 12px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "wave_crest" ? { clipPath: "polygon(0 12px, 10% 4px, 22% 1px, 35% 6px, 48% 12px, 62% 7px, 76% 1px, 89% 5px, 100% 12px, 100% 100%, 0 100%)" } : !state.settings.floatingMode && topShape === "double_bezel" ? { clipPath: "polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%, 0 14px)" } : {};
+							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								ref: keyboardBoxRef,
+								className: `relative shrink-0 select-none pointer-events-auto ${outerShapeClass} ${innerContainerWidthClass} ${showAnimActive && keyboardShowTransition !== "none" ? `animate-talgol-kb-${keyboardShowTransition}` : ""}`,
+								style: {
+									...state.settings.floatingMode ? {
+										position: "absolute",
+										left: `${floatingRect.x}px`,
+										top: `${floatingRect.y}px`,
+										width: `${floatingRect.width}px`
+									} : state.settings.oneHandedMode === "off" && dockedWidthPct < 100 ? {
+										width: `${dockedWidthPct}%`,
+										marginInline: "auto"
+									} : {},
+									paddingTop: `${effectiveSize.paddingTopPx ?? 0}px`,
+									paddingBottom: `${effectiveSize.marginBottomPx}px`,
+									paddingLeft: `${effectiveSize.marginLeftPx}px`,
+									paddingRight: `${effectiveSize.marginRightPx}px`,
+									"--talgol-tr-duration": `${transitionDurationMs}ms`,
+									"--talgol-kb-show-dur": `${transitionDurationMs}ms`,
+									...chamferOuterStyle
+								},
+								children: [
+									!isDetachedTop && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeBackgroundLayer, { config: resolvedBackground }), pandoraCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PandoraAnimatedOverlay, {
+										config: pandoraCfg,
+										typingBoostNonce
+									})] }),
+									!state.settings.showSuggestionBar && outlineCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardTopOutlineEffect, {
+										config: outlineCfg,
+										topShape
+									}),
+									state.settings.floatingMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "relative z-20 h-6 px-2 bg-slate-950/75 backdrop-blur-md text-white flex items-center justify-between gap-2 border-b border-white/10",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											onPointerDown: (e) => startFloatingInteraction("move", e),
+											className: "flex-1 h-full flex items-center gap-1.5 cursor-grab active:cursor-grabbing touch-none",
+											title: "ড্র্যাগ করে যেকোনো জায়গায় সরান",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Move, { className: "w-3 h-3 text-teal-400 shrink-0" }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-3.5 h-3.5 opacity-80 shrink-0" }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "text-[10px] font-semibold tracking-tight opacity-85 truncate",
 													children: [
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: stopVoiceInput,
-															className: "w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0",
-															title: "Stop Voice Input",
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MicOff, { className: "w-3.5 h-3.5" })
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: eraseVoiceTypedText,
-															className: "group w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors",
-															title: "Erase newly voice-dictated text",
-															children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: "w-3.5 h-3.5" })
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-															className: "flex items-center gap-0.5 h-5 px-1",
-															children: [
-																0,
-																1,
-																2,
-																3,
-																4,
-																5,
-																6
-															].map((bar) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "w-1 rounded-full animate-talgol-wave",
-																style: {
-																	height: `${Math.min(18, 12 + Math.round(voiceRms * .6))}px`,
-																	backgroundColor: activeTheme.accentColor,
-																	animationDelay: `${bar * 90}ms`
-																}
-															}, bar))
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "text-xs font-medium truncate max-w-[165px] opacity-95",
-															children: voiceInterim || (state.settings.voiceLang === "bn-BD" ? "বলুন (বাংলা)..." : "Listening (English)...")
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														"Move · ",
+														Math.round(floatingRect.width),
+														"×",
+														Math.round(floatingRect.heightScale * 100),
+														"%"
+													]
+												})
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1 shrink-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												"data-testid": "floating-reset-btn",
+												onClick: () => {
+													const stage = getStageSize();
+													const boxH = keyboardBoxRef.current?.offsetHeight ?? 270;
+													const safeY = imeOnlyMode ? Math.max(Math.round(stage.height * .35), stage.height - boxH - 20) : 48;
+													const reset = {
+														x: 16,
+														y: Math.max(0, safeY),
+														width: 320,
+														heightScale: 1
+													};
+													setFloatingRect(reset);
+													onUpdateState((prev) => ({
+														...prev,
+														settings: {
+															...prev.settings,
+															floatingX: reset.x,
+															floatingY: reset.y,
+															floatingWidthPx: reset.width,
+															floatingHeightScale: reset.heightScale
+														}
+													}));
+												},
+												className: "w-5 h-5 rounded hover:bg-white/15 flex items-center justify-center",
+												title: "Reset Position & Size",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3 h-3" })
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												"data-testid": "floating-dock-btn",
+												onClick: () => {
+													const reset = {
+														x: 16,
+														y: imeOnlyMode ? 180 : 48,
+														width: 320,
+														heightScale: 1
+													};
+													setFloatingRect(reset);
+													if (imeOnlyMode) getNativeImeConnection()?.setFloatingBounds?.(false, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
+													onUpdateState((prev) => ({
+														...prev,
+														settings: {
+															...prev.settings,
+															floatingMode: false,
+															floatingX: reset.x,
+															floatingY: reset.y,
+															floatingWidthPx: reset.width,
+															floatingHeightScale: reset.heightScale
+														}
+													}));
+													showToast("Floating Mode Off (Docked)");
+												},
+												className: "h-5 px-2 rounded bg-teal-500/90 hover:bg-teal-400 text-slate-950 text-[10px] font-bold flex items-center gap-1",
+												title: "Exit Floating Mode & Dock Keyboard",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "w-3 h-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Dock" })]
+											})]
+										})]
+									}),
+									(() => {
+										const buddyConfig = state.effect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
+										const buddyEnabled = buddyConfig.buddyEnabled !== false;
+										const activeSlots = (buddyConfig.buddySlots && buddyConfig.buddySlots.length > 0 ? buddyConfig.buddySlots : [{
+											id: buddyConfig.buddy || "talgol_photo_boy",
+											enabled: true,
+											outfit: buddyConfig.buddyOutfit || "none",
+											outfitColor: buddyConfig.buddyOutfitColor || "#7C3AED",
+											primaryColor: buddyConfig.buddyColor || "#38BDF8",
+											hatEnabled: buddyConfig.buddyHatEnabled || false,
+											hat: buddyConfig.buddyAccessory || "cap",
+											hatColor: buddyConfig.buddyHatColor || "#F59E0B",
+											glassesEnabled: buddyConfig.buddyGlassesEnabled || false,
+											glassesStyle: buddyConfig.buddyGlassesStyle || "cool_shades",
+											glassesColor: buddyConfig.buddyGlassesColor || "#0F172A",
+											extraAccessory: buddyConfig.buddyExtraAccessory || "none",
+											animationPreset: buddyConfig.buddyAnimationPreset || "auto_smart"
+										}]).filter((s) => s.enabled !== false).slice(0, 3);
+										if (!buddyEnabled || activeSlots.length === 0 || buddyConfig.buddyPlacement === "beside") return null;
+										const hasWideGamer = activeSlots.some((s) => isWideGamerBuddy(normalizeBuddyId(s.id)));
+										const deskBarH = Math.max(hasWideGamer ? 44 : 28, Math.min(110, buddyConfig.buddyHeightPx ?? 48));
+										const scaleFactor = buddyConfig.buddySizeScale ?? 1;
+										const renderedBuddyH = Math.max(24, Math.round(deskBarH * scaleFactor));
+										const renderedBuddyW = Math.max(hasWideGamer ? 96 : 44, Math.round((buddyConfig.buddyWidthPx ?? 92) * scaleFactor));
+										const alignmentClass = buddyConfig.buddyPosition === "left" ? "justify-start pl-4" : buddyConfig.buddyPosition === "right" ? "justify-end pr-4" : buddyConfig.buddyPosition === "dynamic_random" ? dynamicBuddyPos === "left" ? "justify-start pl-6" : dynamicBuddyPos === "right" ? "justify-end pr-6" : "justify-center" : "justify-center";
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: `relative z-20 w-full flex items-end ${alignmentClass} overflow-visible transition-all duration-300 pointer-events-none select-none`,
+											style: {
+												height: `${deskBarH}px`,
+												marginBottom: `${buddyConfig.buddyOffsetAboveOutlinePx ?? 0}px`
+											},
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "flex items-end gap-2.5 px-3 overflow-visible",
+												children: activeSlots.map((slot, sIdx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DeskBuddyRenderer, {
+													buddyId: slot.id,
+													sizePx: renderedBuddyH,
+													widthPx: renderedBuddyW,
+													primaryColor: slot.primaryColor,
+													outfit: slot.outfit,
+													outfitColor: slot.outfitColor,
+													hatEnabled: slot.hatEnabled,
+													hat: slot.hat,
+													hatColor: slot.hatColor,
+													glassesEnabled: slot.glassesEnabled,
+													glassesStyle: slot.glassesStyle,
+													glassesColor: slot.glassesColor,
+													isTyping: isBuddyTyping,
+													typingSpeedCps: buddyTypingSpeed,
+													typingZone: buddyTypingZone,
+													typingXPct: buddyTypingXPct,
+													idleSubState: buddyIdleSubState,
+													functionalReaction: buddyFunctionalReaction,
+													activeActivity: buddyActiveActivity,
+													animationSpeed: buddyConfig.buddyAnimationSpeed ?? 1
+												}, `above-slot-${sIdx}-${slot.id}`))
+											})
+										});
+									})(),
+									isDualToolbarTop && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && (() => {
+										const orderedTools = getEffectiveSuggestionToolOrder(state.settings.suggestionToolOrder, state.settings.customSuggestionTools).filter((id) => isSuggestionToolVisible(id, state.settings.hiddenSuggestionTools));
+										const dewBubbleClass = "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(14,165,233,0.22)]";
+										const dewBubbleBg = { background: "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.92) 0%, rgba(186,230,253,0.68) 60%, rgba(56,189,248,0.42) 100%)" };
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "relative z-10 mx-1.5 mt-1.5 mb-1.5 px-2 sm:px-2.5 py-1 rounded-full flex items-center gap-1.5",
+											style: {
+												background: "linear-gradient(180deg, rgba(228, 247, 255, 0.90) 0%, rgba(160, 222, 255, 0.80) 52%, rgba(212, 243, 255, 0.88) 100%)",
+												border: "1.6px solid rgba(255, 255, 255, 0.94)",
+												boxShadow: "inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1.5px 0 rgba(56, 189, 248, 0.62), 0 4px 12px rgba(14, 165, 233, 0.24)",
+												backdropFilter: "blur(14px) saturate(155%)",
+												WebkitBackdropFilter: "blur(14px) saturate(155%)"
+											},
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-1 sm:gap-1.5 shrink-0",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													"aria-label": "TalGol Keyboard Home",
+													onClick: () => {
+														if (activeSubPanel !== "none" || activeLayout.category !== "custom") {
+															setActiveSubPanel("none");
+															setToolsVisible(false);
+															if (activeLayout.category !== "custom") switchLayoutByCategory("main");
+														} else if (!imeOnlyMode) onNavigateTab("home");
+													},
+													className: "group flex items-center gap-1 sm:gap-1.5 text-left rounded-full pr-0.5 transition-transform active:scale-95",
+													title: "TalGol Keyboard",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropTalGolEmblemSvg, { className: "w-7 h-7 sm:w-8 sm:h-8" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "hidden sm:flex flex-col leading-none",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[13px] font-extrabold italic tracking-tight bg-gradient-to-r from-blue-700 via-indigo-600 to-orange-500 bg-clip-text text-transparent drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]",
+															children: "TalGol"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[9px] font-bold text-slate-900 tracking-tight -mt-0.5",
+															children: "Keyboard"
+														})]
+													})]
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "w-[1.5px] h-5 sm:h-6 bg-blue-950/35 rounded-full mx-0.5 shrink-0",
+													"aria-hidden": "true"
+												})]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5",
+												"data-testid": "dual-top-tools-strip",
+												children: orderedTools.map((toolId) => {
+													switch (toolId) {
+														case "voice_lang": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															type: "button",
 															onClick: () => onUpdateState((prev) => ({
 																...prev,
@@ -61281,84 +60961,530 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 																	voiceLang: prev.settings.voiceLang === "bn-BD" ? "en-US" : "bn-BD"
 																}
 															})),
-															className: "px-2 py-0.5 rounded bg-white/15 text-[10px] font-semibold shrink-0",
-															children: state.settings.voiceLang === "bn-BD" ? "বাংলা" : "ENG"
-														})
-													]
-												}) : voiceError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center justify-between gap-2 w-full px-1",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "text-[11px] font-medium text-amber-300 truncate",
-														children: voiceError
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1 shrink-0",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} text-[9px] font-extrabold text-sky-950`,
+															title: "Switch Voice Language (Bangla / English)",
+															children: state.settings.voiceLang === "bn-BD" ? "বাংলা" : "EN"
+														}, toolId);
+														case "voice_mic": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															type: "button",
-															onClick: startVoiceInput,
-															className: "px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold",
-															children: "Retry"
+															onClick: isListening ? stopVoiceInput : startVoiceInput,
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${isListening ? "ring-2 ring-rose-400 scale-105" : ""}`,
+															title: "Voice Input",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, {
+																className: "w-4 h-4",
+																active: isListening
+															})
+														}, toolId);
+														case "voice_eraser": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: eraseVoiceTypedText,
+															style: dewBubbleBg,
+															className: dewBubbleClass,
+															title: "Voice Text Eraser",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "task_menu": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"data-testid": "toolbar-task-menu-btn",
+															"aria-label": "Task Menu",
+															onClick: () => {
+																setToolsVisible(false);
+																setActiveSubPanel((p) => p === "task_menu" ? "none" : "task_menu");
+															},
+															className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/80 shadow-[0_2px_6px_rgba(37,99,235,0.28),inset_0_1px_1px_rgba(255,255,255,0.85)] hover:brightness-105",
+															style: { background: "linear-gradient(135deg, #60A5FA 0%, #3B82F6 50%, #6366F1 100%)" },
+															title: "Task Menu",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-3.5 h-3.5 text-white drop-shadow-xs" })
+														}, toolId);
+														case "ai_studio": return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+															type: "button",
+															"data-testid": "toolbar-ai-studio-btn",
+															"aria-label": "TalGol AI Studio",
+															onClick: () => {
+																setToolsVisible(false);
+																setActiveSubPanel((p) => p === "ai_studio" ? "none" : "ai_studio");
+															},
+															className: "group px-1.5 h-7 sm:h-8 rounded-full flex items-center justify-center gap-0.5 shrink-0 transition-transform active:scale-90 shadow-[0_2px_8px_rgba(124,58,237,0.45),inset_0_1px_1px_rgba(255,255,255,0.65)] border border-white/60 hover:brightness-110",
+															style: { background: "linear-gradient(135deg, #22D3EE 0%, #6366F1 52%, #A855F7 100%)" },
+															title: "TalGol AI Studio",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-yellow-200 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-[10px] font-black tracking-tight text-white leading-none drop-shadow-sm",
+																children: "AI"
+															})]
+														}, toolId);
+														case "emoji": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "Dewdrop Emoji Panel",
+															onClick: () => {
+																setToolsVisible(false);
+																setActiveSubPanel((p) => p === "emoji" ? "none" : "emoji");
+															},
+															className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "emoji" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
+															title: "Emoji & Stickers",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropEmojiBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
+														}, toolId);
+														case "clipboard": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "Dewdrop Clipboard",
+															onClick: () => {
+																setToolsVisible(false);
+																setActiveSubPanel((p) => p === "clipboard" ? "none" : "clipboard");
+															},
+															className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "clipboard" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
+															title: "Clipboard",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropClipboardBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
+														}, toolId);
+														case "numpad": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "main" : "numpad"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Numpad",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NumpadGridSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "numpad2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.subCategory === "numpad_bengali" ? "main" : "numpadBengali"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.subCategory === "numpad_bengali" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Numpad 2 (Bangla)",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Numpad2BanglaSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "symbol": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "main" : "symbol"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Symbol 1",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolPrimarySvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "symbol2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.subCategory === "symbol_2" ? "main" : "symbol2"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.subCategory === "symbol_2" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Symbol 2",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolExtendedSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "phone": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} text-sky-950 ${activeLayout.category === "phone" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Phone / Quick Panel",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: "w-3.5 h-3.5" })
+														}, toolId);
+														case "themes": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "Dewdrop Switch Theme",
+															onClick: () => {
+																setToolsVisible(false);
+																if (!imeOnlyMode) onNavigateTab("talgol_themes");
+																else switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone");
+															},
+															className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90",
+															title: "TalGol Themes",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropPaletteBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
+														}, toolId);
+														case "calculator": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "calculator" ? "main" : "calculator"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.category === "calculator" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Calculator",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CalcGemSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "edit": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "main" : "edit"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Text Edit Pad",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditNibSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "edit2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "main" : "edit2"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Text Edit Pad2",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditPad2Svg, { className: "w-4 h-4" })
+														}, toolId);
+														case "layout_picker": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => {
+																setToolsVisible(false);
+																executeAction("Open layout picker");
+															},
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${activeSubPanel === "layout_picker" ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Layout Picker",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutBlocksSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "shortcuts": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "Dewdrop Text Stickers & Shortcuts",
+															onClick: () => {
+																setToolsVisible(false);
+																setEmojiCategory("smileys");
+																setActiveSubPanel((p) => p === "shortcuts" ? "none" : "shortcuts");
+															},
+															className: `group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 ${activeSubPanel === "shortcuts" ? "ring-2 ring-white shadow-sm scale-105" : ""}`,
+															title: "Text Shortcuts & GIF Stickers",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropGifBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
+														}, toolId);
+														case "resize": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => executeAction("TOGGLE_RESIZE"),
+															style: dewBubbleBg,
+															className: `${dewBubbleClass} ${resizeInlineOpen ? "ring-2 ring-white scale-105" : ""}`,
+															title: "Resize Keyboard",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResizeKeyboardSvg, { className: "w-4 h-4" })
+														}, toolId);
+														case "home": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "Dewdrop Keyboard Settings",
+															onClick: () => {
+																if (!imeOnlyMode) onNavigateTab("settings");
+																else onNavigateTab("home");
+															},
+															className: "group w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90",
+															title: "Keyboard Settings & Home",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropSettingsBubbleSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
+														}, toolId);
+														default: {
+															const customTool = (state.settings.customSuggestionTools ?? []).find((c) => c.id === toolId);
+															if (!customTool) return null;
+															return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																onClick: () => executeCustomSuggestionTool(customTool),
+																style: dewBubbleBg,
+																className: `${dewBubbleClass} text-sky-950`,
+																title: customTool.label,
+																children: renderSuggestionCustomToolIcon(customTool.iconId, "w-3.5 h-3.5")
+															}, toolId);
+														}
+													}
+												})
+											})]
+										});
+									})(),
+									activeSubPanel === "ai_studio" && aiTypingMode !== "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										"data-testid": "ai-kbd-typing-bar",
+										onPointerDown: (e) => e.stopPropagation(),
+										className: "relative z-20 flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F8FAFC] border-b border-slate-200/90 text-slate-900 shadow-sm",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												"data-testid": "ai-kbd-back-btn",
+												onClick: () => setAiTypingMode("none"),
+												"aria-label": "Back to AI menu",
+												className: "h-7 px-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-[10.5px] font-semibold flex items-center gap-1 shrink-0 active:scale-95",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "AI" })]
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "text",
+												"data-testid": "ai-kbd-typing-input",
+												value: aiTypingMode === "prompt" ? aiPromptDraft : aiChatDraft,
+												onChange: (e) => aiTypingMode === "prompt" ? setAiPromptDraft(e.target.value) : setAiChatDraft(e.target.value),
+												onKeyDown: (e) => {
+													e.stopPropagation();
+													if (e.key === "Enter") {
+														const target = aiTypingMode;
+														setAiTypingMode("none");
+														setAiAutoRunAction(target);
+													}
+												},
+												placeholder: aiTypingMode === "prompt" ? "কিবোর্ডে আপনার AI নির্দেশ লিখুন..." : "কিবোর্ডে আপনার প্রশ্ন লিখুন...",
+												className: "flex-1 min-w-0 h-7 px-2.5 rounded-lg bg-white border border-indigo-300 text-[11.5px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 select-text touch-auto"
+											}),
+											(aiTypingMode === "prompt" ? aiPromptDraft : aiChatDraft).length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => aiTypingMode === "prompt" ? setAiPromptDraft("") : setAiChatDraft(""),
+												"aria-label": "Clear AI input",
+												className: "w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center shrink-0",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												"data-testid": "ai-kbd-run-btn",
+												onClick: () => {
+													const target = aiTypingMode;
+													setAiTypingMode("none");
+													setAiAutoRunAction(target);
+												},
+												className: "h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-semibold flex items-center gap-1 shrink-0 active:scale-95",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: aiTypingMode === "prompt" ? "Run" : "Send" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "w-3 h-3 stroke-[2.5]" })]
+											})
+										]
+									}),
+									state.settings.showSuggestionBar && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && (() => {
+										const sugCfg = {
+											...DEFAULT_SUGGESTION_BAR_CONFIG,
+											...state.effect.suggestionBarConfig ?? {}
+										};
+										const suggestionBarH = Math.max(24, Math.round(effectiveSize.suggestionBarHeightPx * activeHeightScale));
+										const barBtnSize = Math.max(20, Math.min(36, suggestionBarH - 8));
+										const isCompactBar = suggestionBarH <= 33;
+										const isTallBar = suggestionBarH >= 54;
+										const systemPrefersDark = typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches !== false;
+										const sugVisuals = resolveSuggestionBarVisuals(sugCfg, activeTheme, systemPrefersDark);
+										const barContainerStyle = {
+											height: `${suggestionBarH}px`,
+											minHeight: `${suggestionBarH}px`,
+											...sugVisuals.barStyle
+										};
+										const entranceAnimClass = sugCfg.entranceAnimation && sugCfg.entranceAnimation !== "none" ? `animate-talgol-sug-${sugCfg.entranceAnimation}` : "";
+										const isLightBar = sugVisuals.isLightBar;
+										const bnSugFont = resolveSuggestionFont(sugCfg.bnFontFamily, state.customFonts ?? []);
+										const enSugFont = resolveSuggestionFont(sugCfg.enFontFamily, state.customFonts ?? []);
+										const customSugFontSize = sugCfg.fontSizePx;
+										const chipBaseClass = sugCfg.visualStyle === "claymorphism_3d" || sugVisuals.themeDef?.light.is3D ? "rounded-xl active:translate-y-[2px]" : sugCfg.visualStyle === "cyberpunk_neon" ? "rounded-lg hover:brightness-110" : "rounded-xl hover:brightness-105";
+										const detachedBarSideMargin = topShape === "notch_capsule" ? Math.max(26, topSideInsetPx + 22) : topShape === "floating_ribbon" ? Math.max(18, topSideInsetPx + 14) : topSideInsetPx;
+										const detachedBarRadius = topShape === "notch_capsule" ? 999 : topShape === "pill_gap" || topShape === "floating_ribbon" || topShape === "twin_pods" ? Math.max(18, topRadiusPx) : Math.min(20, topRadiusPx);
+										const isDewdropDividerBar = isDualToolbarTop || isSingleDewdropTop || sugVisuals.themeDef?.id === "dewdrop_nature_glass";
+										const detachedBarEnhancement = isDetachedTop ? {
+											marginLeft: `${detachedBarSideMargin}px`,
+											marginRight: `${detachedBarSideMargin}px`,
+											marginBottom: `${topGapPx}px`,
+											...topShape === "floating_ribbon" ? {
+												height: `${Math.max(24, suggestionBarH - 6)}px`,
+												minHeight: `${Math.max(24, suggestionBarH - 6)}px`
+											} : {},
+											borderRadius: `${detachedBarRadius}px`,
+											border: useAccentRim ? `1.5px solid ${activeTheme.accentColor}99` : "1px solid rgba(255,255,255,0.24)",
+											boxShadow: useAccentRim ? `0 6px 18px rgba(2,6,23,0.28), 0 0 12px ${activeTheme.accentColor}38, inset 0 1px 0 rgba(255,255,255,0.34)` : useGlassTint ? "0 8px 20px rgba(2,6,23,0.24), inset 0 1px 0 rgba(255,255,255,0.28)" : "0 4px 12px rgba(2,6,23,0.18)",
+											...useGlassTint ? {
+												backdropFilter: "blur(16px) saturate(160%)",
+												WebkitBackdropFilter: "blur(16px) saturate(160%)"
+											} : {}
+										} : isDualToolbarTop || isSingleDewdropTop ? {
+											marginLeft: "6px",
+											marginRight: "6px",
+											marginTop: isSingleDewdropTop ? "6px" : void 0,
+											marginBottom: "6px",
+											height: `${Math.max(isSingleDewdropTop ? 38 : 34, suggestionBarH)}px`,
+											minHeight: `${Math.max(isSingleDewdropTop ? 38 : 34, suggestionBarH)}px`,
+											borderRadius: "999px",
+											background: isSingleDewdropTop || isDualToolbarTop ? "linear-gradient(180deg, rgba(228, 247, 255, 0.92) 0%, rgba(160, 222, 255, 0.84) 52%, rgba(212, 243, 255, 0.90) 100%)" : barContainerStyle.background,
+											border: "1.6px solid rgba(255, 255, 255, 0.94)",
+											boxShadow: "inset 0 1.5px 0 rgba(255,255,255,0.96), inset 0 -1.5px 0 rgba(56,189,248,0.62), 0 4px 12px rgba(14,165,233,0.22)",
+											backdropFilter: "blur(14px) saturate(155%)",
+											WebkitBackdropFilter: "blur(14px) saturate(155%)"
+										} : {};
+										const renderSugParticles = () => {
+											const pk = sugVisuals.particleKind;
+											if (pk === "none") return null;
+											if (pk === "sparkles" || pk === "stars") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "pointer-events-none absolute inset-0 overflow-hidden opacity-85 z-0",
+												children: [
+													16,
+													37,
+													61,
+													82
+												].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "absolute text-[9px] text-amber-200 animate-talgol-sug-particle",
+													style: {
+														left: `${lp}%`,
+														top: idx % 2 === 0 ? "20%" : "56%",
+														animationDelay: `${idx * .45}s`
+													},
+													children: pk === "stars" ? "★" : "✦"
+												}, lp))
+											});
+											if (pk === "bubbles" || pk === "embers") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "pointer-events-none absolute inset-0 overflow-hidden opacity-75 z-0",
+												children: [
+													14,
+													34,
+													62,
+													85
+												].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "absolute rounded-full animate-talgol-sug-particle",
+													style: {
+														left: `${lp}%`,
+														bottom: "4px",
+														width: `${5 + idx % 2 * 2}px`,
+														height: `${5 + idx % 2 * 2}px`,
+														background: pk === "embers" ? idx % 2 === 0 ? "#FDE047" : "#FB923C" : "rgba(255,255,255,0.38)",
+														border: pk === "bubbles" ? "1px solid rgba(255,255,255,0.65)" : void 0,
+														animationDelay: `${idx * .45}s`
+													}
+												}, lp))
+											});
+											if (pk === "sakura") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "pointer-events-none absolute inset-0 overflow-hidden opacity-80 z-0",
+												children: [
+													18,
+													46,
+													74,
+													90
+												].map((lp, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "absolute w-2.5 h-1.5 rounded-full bg-pink-300/80 animate-talgol-sug-particle",
+													style: {
+														left: `${lp}%`,
+														top: "22%",
+														transform: `rotate(${25 + idx * 24}deg)`,
+														animationDelay: `${idx * .5}s`
+													}
+												}, lp))
+											});
+											if (pk === "scanline") return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "pointer-events-none absolute inset-y-0 left-0 w-16 animate-talgol-sug-scanline opacity-60 z-0",
+												style: { background: `linear-gradient(90deg, transparent, ${sugVisuals.accentColor}66, transparent)` }
+											});
+											return null;
+										};
+										return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											onPointerDown: (e) => {
+												if (!state.settings.deskBarCursorGestureEnabled) return;
+												deskBarGestureRef.current = {
+													pointerId: e.pointerId,
+													startX: e.clientX,
+													startY: e.clientY,
+													lastX: e.clientX,
+													lastY: e.clientY
+												};
+											},
+											onPointerMove: (e) => {
+												if (!state.settings.deskBarCursorGestureEnabled) return;
+												const dg = deskBarGestureRef.current;
+												if (!dg || dg.pointerId !== e.pointerId) return;
+												const dx = e.clientX - dg.lastX;
+												const dy = e.clientY - dg.lastY;
+												if (Math.abs(dx) >= 14) {
+													const steps = Math.trunc(dx / 14);
+													if (steps !== 0) {
+														dg.lastX += steps * 14;
+														const dir = steps > 0 ? 1 : -1;
+														for (let i = 0; i < Math.abs(steps); i += 1) moveCursorByStep(dir);
+													}
+												}
+												if (Math.abs(dy) >= 20) {
+													const dir = dy < 0 ? "Up" : "Down";
+													dg.lastY = e.clientY;
+													executeAction(dir);
+												}
+											},
+											onPointerUp: () => {
+												deskBarGestureRef.current = null;
+											},
+											onPointerCancel: () => {
+												deskBarGestureRef.current = null;
+											},
+											className: `relative z-10 flex items-center gap-1.5 px-2 ${isDetachedTop ? "overflow-visible" : isDualToolbarTop || isSingleDewdropTop ? "rounded-full overflow-hidden" : topShape === "crown_arch" || topShape === "scallop_lace" ? "rounded-t-[44px] overflow-hidden" : topShape === "rounded" ? "rounded-t-[26px] overflow-hidden" : topShape === "stepped_terrace" || topShape === "wave_crest" ? "rounded-t-2xl overflow-hidden" : "overflow-hidden"} ${sugVisuals.barAnimClass} ${sugCfg.visualStyle === "cyberpunk_neon" ? "animate-talgol-cyber-glow" : activeTheme.suggestionBar.animation === "shimmer" ? "animate-talgol-shimmer" : activeTheme.suggestionBar.animation === "pulse_glow" ? "animate-pulse" : ""}`,
+											style: {
+												...barContainerStyle,
+												...detachedBarEnhancement
+											},
+											children: [
+												renderSugParticles(),
+												outlineCfg.enabled && !isDualToolbarTop && !isSingleDewdropTop && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardTopOutlineEffect, {
+													config: outlineCfg,
+													topShape
+												}),
+												activeTheme.suggestionBar.mediaType === "gif" && activeTheme.suggestionBar.mediaUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: activeTheme.suggestionBar.mediaUrl,
+													alt: "Suggestion bar animation",
+													className: "absolute inset-0 h-full w-full object-cover opacity-35 pointer-events-none"
+												}),
+												activeTheme.suggestionBar.mediaType === "video" && activeTheme.suggestionBar.mediaUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("video", {
+													src: activeTheme.suggestionBar.mediaUrl,
+													autoPlay: true,
+													loop: true,
+													muted: true,
+													playsInline: true,
+													className: "absolute inset-0 h-full w-full object-cover opacity-35 pointer-events-none"
+												}),
+												(() => {
+													const canReturnToMain = activeSubPanel !== "none" || activeLayout.category !== "custom";
+													return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "relative z-10 flex items-center gap-1 shrink-0",
+														children: [isSingleDewdropTop && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															"aria-label": "TalGol Keyboard Home",
+															onClick: () => {
+																if (canReturnToMain) {
+																	setActiveSubPanel("none");
+																	setToolsVisible(false);
+																	if (activeLayout.category !== "custom") switchLayoutByCategory("main");
+																} else if (!imeOnlyMode) onNavigateTab("home");
+															},
+															className: "group flex items-center justify-center rounded-full transition-transform active:scale-95",
+															title: "TalGol Keyboard",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DewdropTalGolEmblemSvg, { className: "w-6 h-6 sm:w-7 sm:h-7" })
 														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															type: "button",
-															onClick: () => setVoiceError(null),
-															className: "px-1.5 py-0.5 rounded bg-white/15 text-[10px]",
-															children: "✕"
-														})]
-													})]
-												}) : pendingAddWord && activeSubPanel === "none" && activeLayout.category !== "calculator" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													"data-testid": "add-word-prompt",
-													className: "flex items-center justify-start gap-2 w-full px-1 py-0.5 min-w-0",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														"data-testid": "add-word-prompt-text",
-														style: pendingAddWord.lang === "banglish" || /[\u0980-\u09FF]/.test(pendingAddWord.word) ? bnSugFont ? { fontFamily: bnSugFont } : void 0 : enSugFont ? { fontFamily: enSugFont } : void 0,
-														className: "px-2.5 py-0.5 rounded-full bg-white/95 text-slate-900 border border-slate-300/80 text-[12px] font-bold truncate max-w-[210px] shadow-2xs",
-														children: pendingAddWord.lang === "banglish" && pendingAddWord.bangla ? `${pendingAddWord.word} ➽ ${pendingAddWord.bangla}` : pendingAddWord.word
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1.5 shrink-0",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															"data-testid": "add-word-confirm-btn",
-															"aria-label": `Add ${pendingAddWord.word} to dictionary`,
-															title: pendingAddWord.lang === "banglish" ? "Open Banglish dictionary panel" : "Add to dictionary",
-															onPointerDown: (e) => e.preventDefault(),
 															onClick: () => {
-																const target = pendingAddWord;
-																setPendingAddWord(null);
-																if (target.lang === "banglish") {
-																	setBanglishPanelActiveField("bangla");
-																	banglishPanelActiveFieldRef.current = "bangla";
-																	banglishDraftCursorRef.current = 0;
-																	banglishDraftAnchorRef.current = null;
-																	setBanglishAddDraft({
-																		banglish: target.word,
-																		bangla: ""
-																	});
-																	requestAnimationFrame(() => {
-																		banglishPanelBnInputRef.current?.focus({ preventScroll: true });
-																	});
+																if (canReturnToMain) {
+																	setActiveSubPanel("none");
+																	setToolsVisible(false);
+																	if (activeLayout.category !== "custom") switchLayoutByCategory("main");
 																	return;
 																}
-																if (addUserDictionaryWord(target.lang, target.word)) showToast(`"${target.word}" যুক্ত হয়েছে`);
+																setToolsVisible((v) => !v);
 															},
-															className: "h-6 min-w-[32px] px-2.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-200/80 shadow-xs flex items-center justify-center active:scale-95 transition-transform",
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 stroke-[3]" })
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															"data-testid": "add-word-dismiss-btn",
-															"aria-label": "Dismiss add word prompt",
-															title: "Dismiss",
-															onPointerDown: (e) => e.preventDefault(),
-															onClick: () => {
-																setPendingAddWord(null);
+															title: canReturnToMain ? "Back to Main Keyboard" : "Toggle Suggestion Bar Tools & Voice Input",
+															style: isDualToolbarTop || isSingleDewdropTop ? {
+																width: `${Math.max(24, barBtnSize)}px`,
+																height: `${Math.max(24, barBtnSize)}px`,
+																background: "linear-gradient(180deg, rgba(196, 181, 253, 0.94) 0%, rgba(139, 92, 246, 0.88) 100%)",
+																border: "1.2px solid rgba(255, 255, 255, 0.85)",
+																boxShadow: "inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(109,40,217,0.32)"
+															} : {
+																width: `${barBtnSize}px`,
+																height: `${barBtnSize}px`
 															},
-															className: "h-6 min-w-[32px] px-2.5 rounded-full bg-rose-500/90 hover:bg-rose-600 text-white border border-rose-200/80 shadow-xs flex items-center justify-center active:scale-95 transition-transform",
-															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5 stroke-[2.8]" })
+															className: `group relative z-10 flex items-center justify-center shrink-0 transition-all ${isDualToolbarTop || isSingleDewdropTop ? "rounded-full text-white hover:brightness-110" : topShape === "twin_pods" ? "rounded-full bg-white/20 border border-white/30 shadow-sm px-2" : "rounded-lg"} ${isDualToolbarTop || isSingleDewdropTop ? "" : isLightBar ? "hover:bg-black/10" : "hover:bg-white/15"}`,
+															children: isDualToolbarTop || isSingleDewdropTop ? canReturnToMain || toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-4 h-4 text-white drop-shadow-sm" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: "w-4 h-4 text-white drop-shadow-sm" }) : canReturnToMain || toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: `w-4 h-4 ${iconStrokeClass}` }) : sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MagicWandSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: `w-4 h-4 ${iconStrokeClass}` })
 														})]
-													})]
-												}) : toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "flex items-center gap-1 min-w-max",
-													children: getEffectiveSuggestionToolOrder(state.settings.suggestionToolOrder, state.settings.customSuggestionTools).filter((id) => isSuggestionToolVisible(id, state.settings.hiddenSuggestionTools)).map((toolId) => {
-														switch (toolId) {
-															case "voice_lang": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													});
+												})(),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: "relative z-10 flex-1 h-full flex items-center gap-1.5 overflow-x-auto no-scrollbar",
+													children: isListening ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-2 w-full min-w-max px-1",
+														children: [
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																onClick: stopVoiceInput,
+																className: "w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0",
+																title: "Stop Voice Input",
+																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MicOff, { className: "w-3.5 h-3.5" })
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																onClick: eraseVoiceTypedText,
+																className: "group w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors",
+																title: "Erase newly voice-dictated text",
+																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: "w-3.5 h-3.5" })
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "flex items-center gap-0.5 h-5 px-1",
+																children: [
+																	0,
+																	1,
+																	2,
+																	3,
+																	4,
+																	5,
+																	6
+																].map((bar) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "w-1 rounded-full animate-talgol-wave",
+																	style: {
+																		height: `${Math.min(18, 12 + Math.round(voiceRms * .6))}px`,
+																		backgroundColor: activeTheme.accentColor,
+																		animationDelay: `${bar * 90}ms`
+																	}
+																}, bar))
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-xs font-medium truncate max-w-[165px] opacity-95",
+																children: voiceInterim || (state.settings.voiceLang === "bn-BD" ? "বলুন (বাংলা)..." : "Listening (English)...")
+															}),
+															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																type: "button",
 																onClick: () => onUpdateState((prev) => ({
 																	...prev,
@@ -61367,1821 +61493,1951 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 																		voiceLang: prev.settings.voiceLang === "bn-BD" ? "en-US" : "bn-BD"
 																	}
 																})),
-																className: "px-2 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-semibold shrink-0",
-																title: "Switch Voice Language (Bangla / English)",
+																className: "px-2 py-0.5 rounded bg-white/15 text-[10px] font-semibold shrink-0",
 																children: state.settings.voiceLang === "bn-BD" ? "বাংলা" : "ENG"
-															}, toolId);
-															case "voice_mic": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															})
+														]
+													}) : voiceError ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center justify-between gap-2 w-full px-1",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-[11px] font-medium text-amber-300 truncate",
+															children: voiceError
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-1 shrink-0",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																type: "button",
 																onClick: startVoiceInput,
-																className: "group w-8 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0",
-																title: "Start Voice Input (Bangla / English)",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "voice_eraser": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: eraseVoiceTypedText,
-																className: "group w-8 h-7 rounded-lg bg-white/10 hover:bg-rose-500/30 flex items-center justify-center shrink-0",
-																title: "Voice Text Eraser (Delete new voice text)",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "task_menu": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																"data-testid": "toolbar-task-menu-btn",
-																"aria-label": "Task Menu",
-																onClick: () => {
-																	setToolsVisible(false);
-																	setActiveSubPanel((p) => p === "task_menu" ? "none" : "task_menu");
-																},
-																className: "group w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/60 shadow-[0_2px_5px_rgba(37,99,235,0.26),inset_0_1px_1px_rgba(255,255,255,0.75)] hover:brightness-110",
-																style: { background: "linear-gradient(135deg, #60A5FA 0%, #3B82F6 50%, #6366F1 100%)" },
-																title: "Task Menu",
-																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-3.5 h-3.5 text-white" })
-															}, toolId);
-															case "ai_studio": return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																type: "button",
-																"data-testid": "toolbar-ai-studio-btn",
-																"aria-label": "TalGol AI Studio",
-																onClick: () => {
-																	setToolsVisible(false);
-																	setActiveSubPanel((p) => p === "ai_studio" ? "none" : "ai_studio");
-																},
-																className: "group px-1.5 h-6 rounded-full flex items-center justify-center gap-0.5 shrink-0 transition-transform active:scale-90 shadow-[0_2px_6px_rgba(124,58,237,0.4),inset_0_1px_1px_rgba(255,255,255,0.6)] border border-white/55 hover:brightness-110",
-																style: { background: "linear-gradient(135deg, #22D3EE 0%, #6366F1 52%, #A855F7 100%)" },
-																title: "TalGol AI Studio",
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-yellow-200 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "text-[10px] font-black tracking-tight text-white leading-none",
-																	children: "AI"
-																})]
-															}, toolId);
-															case "emoji": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => {
-																	setToolsVisible(false);
-																	executeAction("Open emoji");
-																},
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "emoji" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Emoji",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ColorfulEmojiGifSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smile, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "clipboard": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => {
-																	setToolsVisible(false);
-																	executeAction("Open Clipboard");
-																},
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "clipboard" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Clipboard",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VibrantClipboardSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "numpad": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "main" : "numpad"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Numpad",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NumpadGridSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Hash, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "numpad2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.subCategory === "numpad_bengali" ? "main" : "numpadBengali"),
-																className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.subCategory === "numpad_bengali" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
-																title: "Numpad 2 (Bangla)",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Numpad2BanglaSvg, { className: "w-4 h-4" }) : "১২৩"
-															}, toolId);
-															case "symbol": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "main" : "symbol"),
-																className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
-																title: "Symbol 1",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolPrimarySvg, { className: "w-4 h-4" }) : "#+="
-															}, toolId);
-															case "symbol2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.subCategory === "symbol_2" ? "main" : "symbol2"),
-																className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.subCategory === "symbol_2" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
-																title: "Symbol 2",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolExtendedSvg, { className: "w-4 h-4" }) : "★☆"
-															}, toolId);
-															case "phone": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "phone" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Phone / Quick Panel",
-																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "themes": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "phone" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Keyboard Themes",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemePaletteSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Palette, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "calculator": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "calculator" ? "main" : "calculator"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "calculator" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Calculator",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CalcGemSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calculator, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "edit": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "main" : "edit"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Text Edit Pad",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditNibSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenTool, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "edit2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "main" : "edit2"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 relative ${activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Text Edit Pad2",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditPad2Svg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-																	className: "relative inline-flex items-center justify-center",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenTool, { className: `w-3.5 h-3.5 ${iconStrokeClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "text-[8px] font-extrabold leading-none ml-0.5",
-																		children: "2"
-																	})]
-																})
-															}, toolId);
-															case "layout_picker": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => {
-																	setToolsVisible(false);
-																	executeAction("Open layout picker");
-																},
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "layout_picker" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Layout Picker",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutBlocksSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Grid3x3, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "shortcuts": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => {
-																	setToolsVisible(false);
-																	executeAction("Open text shortcuts");
-																},
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "shortcuts" ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Text Shortcuts",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MagicWandSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "resize": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => executeAction("TOGGLE_RESIZE"),
-																className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${resizeInlineOpen ? "bg-white/25" : "hover:bg-white/15"}`,
-																title: "Resize Keyboard",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResizeKeyboardSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															case "home": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																onClick: () => onNavigateTab("home"),
-																className: "group w-8 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0",
-																title: "App Home Menu",
-																children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AppGearSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-															}, toolId);
-															default: {
-																const customTool = (state.settings.customSuggestionTools ?? []).find((c) => c.id === toolId);
-																if (!customTool) return null;
-																return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																	type: "button",
-																	onClick: () => executeCustomSuggestionTool(customTool),
-																	className: "group w-8 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0",
-																	title: customTool.label,
-																	children: renderSuggestionCustomToolIcon(customTool.iconId, `w-3.5 h-3.5 ${iconStrokeClass}`)
-																}, toolId);
-															}
-														}
-													})
-												}) : activeLayout.category === "calculator" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center justify-between gap-2 w-full min-w-max px-1",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1.5 text-xs font-mono-tabular truncate max-w-[200px]",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calculator, { className: "w-3.5 h-3.5 shrink-0 opacity-80" }), liveCalcState?.expr ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "opacity-85 truncate",
-															children: liveCalcState.expr
-														}), liveCalcState.result !== null && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-															className: "font-bold text-teal-300 shrink-0",
-															children: ["= ", liveCalcState.result]
-														})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "opacity-70",
-															children: "Calculator: যেমন 25×4"
-														})]
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "flex items-center gap-1 shrink-0",
-														children: [liveCalcState?.result !== null && liveCalcState?.result !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-															type: "button",
-															onClick: () => {
-																insertStringAtCursor(` = ${liveCalcState.result}`);
-																calcJustEvaluatedRef.current = true;
-															},
-															className: "px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-semibold",
-															children: ["= ", liveCalcState.result]
-														}), liveCalcState?.expr && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-															type: "button",
-															onClick: () => {
-																const trailingLen = liveCalcState.expr.length;
-																const before = text.slice(0, cursor);
-																const idx = before.lastIndexOf(liveCalcState.expr);
-																if (idx >= 0) {
-																	if (imeOnlyMode) {
-																		const delCount = before.length - idx;
-																		getNativeImeConnection()?.deleteSurrounding?.(delCount, 0);
-																		if (imeShadowRef.current.synced) imeShadowRef.current = {
-																			textBefore: applyShadowBufferDelete(imeShadowRef.current.textBefore, delCount),
-																			synced: true
-																		};
-																	}
-																	const next = text.slice(0, idx) + text.slice(cursor);
-																	commitTextChange(next, idx);
-																} else if (trailingLen > 0) deleteOneChar(false);
-															},
-															className: "px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold",
-															children: "C"
-														})]
-													})]
-												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-1.5 min-w-max py-0.5",
-													children: [sugCfg.buddyEnabled !== false && sugCfg.buddyPlacement === "beside" && (() => {
-														const activeSlots = (sugCfg.buddySlots && sugCfg.buddySlots.length > 0 ? sugCfg.buddySlots : [{
-															id: sugCfg.buddy || "talgol_photo_boy",
-															enabled: true,
-															outfit: sugCfg.buddyOutfit || "none",
-															outfitColor: sugCfg.buddyOutfitColor || "#7C3AED",
-															primaryColor: sugCfg.buddyColor || "#38BDF8",
-															hatEnabled: sugCfg.buddyHatEnabled || false,
-															hat: sugCfg.buddyAccessory || "cap",
-															hatColor: sugCfg.buddyHatColor || "#F59E0B",
-															glassesEnabled: sugCfg.buddyGlassesEnabled || false,
-															glassesStyle: sugCfg.buddyGlassesStyle || "cool_shades",
-															glassesColor: sugCfg.buddyGlassesColor || "#0F172A",
-															extraAccessory: sugCfg.buddyExtraAccessory || "none",
-															animationPreset: sugCfg.buddyAnimationPreset || "auto_smart"
-														}]).filter((s) => s.enabled !== false).slice(0, 3);
-														if (activeSlots.length === 0) return null;
-														const besideH = Math.max(22, Math.min(42, suggestionBarH - 6));
-														const besideW = Math.max(38, Math.round(besideH * ((sugCfg.buddyWidthPx ?? 92) / Math.max(28, sugCfg.buddyHeightPx ?? 48))));
-														return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-															className: "flex items-center gap-1 shrink-0 pr-1 select-none pointer-events-none",
-															children: activeSlots.map((s, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DeskBuddyRenderer, {
-																buddyId: s.id,
-																sizePx: besideH,
-																widthPx: besideW,
-																primaryColor: s.primaryColor,
-																outfit: s.outfit,
-																outfitColor: s.outfitColor,
-																hatEnabled: s.hatEnabled,
-																hat: s.hat,
-																hatColor: s.hatColor,
-																glassesEnabled: s.glassesEnabled,
-																glassesStyle: s.glassesStyle,
-																glassesColor: s.glassesColor,
-																isTyping: isBuddyTyping,
-																typingSpeedCps: buddyTypingSpeed,
-																typingZone: buddyTypingZone,
-																typingXPct: buddyTypingXPct,
-																idleSubState: buddyIdleSubState,
-																functionalReaction: buddyFunctionalReaction,
-																activeActivity: buddyActiveActivity,
-																animationSpeed: sugCfg.buddyAnimationSpeed ?? 1
-															}, `beside-${idx}-${s.id}`))
-														});
-													})(), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: `flex items-center py-0.5 ${isDewdropDividerBar ? "w-full justify-evenly gap-0.5 overflow-hidden" : "min-w-max gap-1.5"}`,
-														children: (isDewdropDividerBar ? suggestions.slice(0, 4) : suggestions).map((word, sIdx) => {
-															const canReplaceTyped = currentTypedWord.length > 0;
-															const isPrimary = sIdx === 0;
-															const isTapped = tappedSuggestionWord === word;
-															const wordFontFamily = /[\u0980-\u09FF]/.test(word) ? bnSugFont : enSugFont;
-															const dynColor = sugCfg.dynamicChipColors !== false && sugVisuals.dynamicChipColors.length > 0 ? sugVisuals.dynamicChipColors[sIdx % sugVisuals.dynamicChipColors.length] : void 0;
-															return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_react.Fragment, { children: [isDewdropDividerBar && sIdx > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "h-3.5 w-[1.2px] bg-sky-900/40 shrink-0",
-																"aria-hidden": "true"
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																type: "button",
-																onClick: () => {
-																	clearPendingAddWord();
-																	if (effectiveSound.enabled && effectiveSound.suggestionSoundId) playBuiltInSound("pop", effectiveSound.volume / 100);
-																	setTappedSuggestionWord(word);
-																	window.setTimeout(() => setTappedSuggestionWord((curr) => curr === word ? null : curr), 320);
-																	insertStringAtCursor(banglishAddDraftRef.current ? word : word + " ", canReplaceTyped ? currentTypedWord.length : 0);
-																},
-																style: isDewdropDividerBar ? {
-																	background: "transparent",
-																	borderColor: "transparent",
-																	color: "#0B192C",
-																	...wordFontFamily ? { fontFamily: wordFontFamily } : {},
-																	...customSugFontSize ? { fontSize: `${customSugFontSize}px` } : {},
-																	animationDelay: entranceAnimClass ? `${Math.min(5, sIdx) * 28}ms` : void 0
-																} : {
-																	...isPrimary ? sugVisuals.primaryChipStyle : sugVisuals.chipBaseStyle,
-																	...dynColor && !isPrimary ? {
-																		borderColor: `${dynColor}88`,
-																		boxShadow: `0 2px 8px ${dynColor}26`
-																	} : {},
-																	...wordFontFamily ? { fontFamily: wordFontFamily } : {},
-																	...customSugFontSize ? { fontSize: `${customSugFontSize}px` } : {},
-																	animationDelay: entranceAnimClass ? `${Math.min(5, sIdx) * 28}ms` : void 0
-																},
-																className: `relative overflow-hidden ${isDewdropDividerBar ? "px-2.5 rounded-full hover:bg-white/30 font-semibold" : `px-3 font-medium ${chipBaseClass}`} transition-transform duration-150 hover:scale-[1.04] active:scale-95 whitespace-nowrap shrink-0 flex items-center ${!isDewdropDividerBar && isPrimary && sugCfg.ambientGlowOnPrimary ? "animate-talgol-primary-breathe font-semibold" : ""} ${sugCfg.tapEffect && sugCfg.tapEffect !== "none" && sugCfg.tapEffect !== "ripple" && sugCfg.tapEffect !== "squish_bounce" ? `animate-talgol-sug-${sugCfg.tapEffect}` : ""} ${isTapped && sugCfg.tapEffect === "squish_bounce" ? "animate-talgol-sug-squish" : entranceAnimClass} ${customSugFontSize ? "py-1" : isCompactBar ? "py-0.5 text-[11px]" : isTallBar ? "py-1.5 text-sm" : "py-1 text-xs"}`,
-																children: [
-																	isTapped && sugCfg.tapEffect === "ripple" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "absolute inset-0 rounded-xl animate-talgol-ripple pointer-events-none",
-																		style: {
-																			backgroundColor: activeTheme.accentColor,
-																			opacity: .4
-																		}
-																	}),
-																	!isDewdropDividerBar && isPrimary && sugCfg.ambientGlowOnPrimary && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "absolute inset-0 pointer-events-none opacity-25 animate-talgol-shimmer",
-																		style: { backgroundImage: "linear-gradient(110deg, transparent 25%, rgba(255,255,255,0.85) 50%, transparent 75%)" }
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "relative z-10",
-																		children: word
-																	})
-																]
-															})] }, `${currentTypedWord}:${word}:${sIdx}`);
-														})
-													})]
-												})
-											}),
-											isDualToolbarTop || isSingleDewdropTop ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "relative z-10 flex items-center gap-1 shrink-0",
-												children: [isSingleDewdropTop && !isListening && !toolsVisible && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: startVoiceInput,
-													style: {
-														width: `${Math.max(24, barBtnSize)}px`,
-														height: `${Math.max(24, barBtnSize)}px`,
-														background: "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.94) 0%, rgba(186,230,253,0.7) 65%, rgba(56,189,248,0.45) 100%)",
-														border: "1.2px solid rgba(255,255,255,0.92)"
-													},
-													className: "rounded-full flex items-center justify-center shrink-0 hover:brightness-105 active:scale-90",
-													title: "Voice Input",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" })
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: () => setToolsVisible((v) => !v),
-													style: {
-														width: `${Math.max(24, barBtnSize)}px`,
-														height: `${Math.max(24, barBtnSize)}px`,
-														background: "linear-gradient(180deg, rgba(125, 211, 252, 0.96) 0%, rgba(37, 99, 235, 0.9) 100%)",
-														border: "1.2px solid rgba(255, 255, 255, 0.88)",
-														boxShadow: "inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(37,99,235,0.3)"
-													},
-													className: "rounded-full flex items-center justify-center shrink-0 text-white hover:brightness-110 transition-transform active:scale-90",
-													title: toolsVisible ? "Show Suggestion Words" : "Show All Tools",
-													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-4 h-4 text-white drop-shadow-sm transition-transform duration-200 ${toolsVisible ? "rotate-180" : ""}` })
-												})]
-											}) : !isListening && !voiceError && !toolsVisible && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "relative z-10 flex items-center gap-0.5 shrink-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: startVoiceInput,
-													style: {
-														width: `${barBtnSize}px`,
-														height: `${barBtnSize}px`
-													},
-													className: "group rounded-lg hover:bg-white/15 flex items-center justify-center",
-													title: "Voice Input",
-													children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-												}), voiceRanges.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-													type: "button",
-													onClick: eraseVoiceTypedText,
-													style: {
-														width: `${barBtnSize}px`,
-														height: `${barBtnSize}px`
-													},
-													className: "group rounded-lg hover:bg-rose-500/30 flex items-center justify-center",
-													title: "Erase newly voice-dictated text",
-													children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
-												})]
-											})
-										]
-									}) });
-								})(),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: `relative z-10 ${isDetachedTop ? "overflow-hidden shadow-lg" : ""}`,
-									style: {
-										...isDetachedTop ? {
-											borderRadius: `${matrixRadiusPx}px`,
-											border: useAccentRim ? `1px solid ${activeTheme.accentColor}44` : "1px solid rgba(148,163,184,0.22)",
-											boxShadow: useGlassTint ? "0 -2px 14px rgba(2,6,23,0.16), inset 0 1px 0 rgba(255,255,255,0.18)" : "0 4px 12px rgba(2,6,23,0.12)"
-										} : {},
-										...activeSubPanel === "ai_studio" && aiTypingMode === "none" || activeSubPanel === "task_menu" ? { minHeight: "286px" } : {}
-									},
-									children: [
-										isDetachedTop && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeBackgroundLayer, { config: resolvedBackground }), pandoraCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PandoraAnimatedOverlay, {
-											config: pandoraCfg,
-											typingBoostNonce
-										})] }),
-										activeLayout.category === "phone" && activeSubPanel === "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "absolute inset-0 z-20 bg-slate-950/92 backdrop-blur-md text-white p-3 flex flex-col overflow-hidden",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center justify-between pb-2 border-b border-white/10 shrink-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-1.5",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Palette, { className: "w-3.5 h-3.5 text-teal-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-														className: "text-xs font-semibold",
-														children: [
-															"Keyboard Themes (",
-															state.themes.length,
-															")"
-														]
-													})]
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-1.5",
-													children: [!imeOnlyMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => onNavigateTab("talgol_themes"),
-														className: "text-[11px] text-teal-300 hover:text-teal-200 px-2 py-1 rounded-lg bg-white/10 font-medium",
-														children: "Customize"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => switchLayoutByCategory("main"),
-														className: "text-[11px] text-white px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 font-semibold",
-														children: "← Keyboard"
-													})]
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												className: "flex-1 overflow-y-auto thin-scrollbar pt-2",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "grid grid-cols-2 gap-2",
-													children: state.themes.map((theme) => {
-														const isActive = theme.id === state.activeThemeId;
-														const bgPreview = theme.defaultBackground.type === "gradient" ? `linear-gradient(${theme.defaultBackground.gradientAngle}deg, ${theme.defaultBackground.gradientFrom}, ${theme.defaultBackground.gradientTo})` : theme.defaultBackground.mediaUrl ? `url(${theme.defaultBackground.mediaUrl}) center/cover` : theme.defaultBackground.solidColor;
-														return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-															type: "button",
-															onClick: () => {
-																onUpdateState((prev) => ({
-																	...prev,
-																	activeThemeId: theme.id
-																}));
-																showToast(`Theme: ${theme.name}`);
-															},
-															className: `rounded-xl p-2 text-left transition-all border flex flex-col gap-1.5 ${isActive ? "border-teal-400 bg-teal-500/20 ring-1 ring-teal-400" : "border-white/10 bg-white/5 hover:bg-white/10"}`,
-															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "h-9 w-full rounded-lg p-1.5 flex items-center justify-between gap-1 border border-white/10",
-																style: { background: bgPreview },
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	className: "flex items-center gap-1",
-																	children: [
-																		"অ",
-																		"ক",
-																		"A"
-																	].map((ch, chipIdx) => {
-																		const neonCols = [
-																			"#3B82F6",
-																			"#22C55E",
-																			"#EAB308"
-																		];
-																		return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "px-1.5 py-0.5 rounded text-[9px] font-bold shadow-sm",
-																			style: theme.themeVariant === "neon_rgb_edge" ? {
-																				backgroundColor: "#09090D",
-																				color: "#FFFFFF",
-																				border: `1.5px solid ${neonCols[chipIdx % neonCols.length]}`,
-																				boxShadow: `0 0 6px ${neonCols[chipIdx % neonCols.length]}66`
-																			} : {
-																				backgroundColor: theme.keyStyle.backgroundColor,
-																				color: theme.keyStyle.textColor,
-																				border: theme.keyStyle.borderWidth ? `${Math.min(1.5, theme.keyStyle.borderWidth)}px solid ${theme.keyStyle.borderColor || "#8D654A"}` : void 0
-																			},
-																			children: ch
-																		}, ch);
-																	})
-																}), theme.themeVariant && !theme.disableVariantStickers && [
-																	"capybara_cream",
-																	"arctic_igloo",
-																	"purple_lanterns",
-																	"pine_holiday",
-																	"strawberry_bear",
-																	"tropical_beach",
-																	"daisy_meadow",
-																	"omnom_frog",
-																	"monster_pearl",
-																	"lime_citrus",
-																	"deep_space",
-																	"rose_hearts"
-																].includes(theme.themeVariant) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SchemeMotifStickerSvg, {
-																	variant: theme.themeVariant,
-																	role: "space",
-																	className: "w-7 h-4 shrink-0"
-																}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "w-3.5 h-3.5 rounded-full border border-white/40 shrink-0",
-																	style: { backgroundColor: theme.accentColor }
-																})]
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "flex items-center justify-between gap-1",
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																	className: "min-w-0",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																		className: "text-[11px] font-semibold truncate text-white",
-																		children: theme.name
-																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																		className: "text-[9px] text-slate-400 capitalize",
-																		children: theme.source === "playstore" ? "Play Store" : theme.source
-																	})]
-																}), isActive && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "w-5 h-5 rounded-full bg-teal-500 text-white flex items-center justify-center shrink-0",
-																	children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3" })
-																})]
-															})]
-														}, theme.id);
-													})
-												})
-											})]
-										}),
-										activeSubPanel !== "none" && !(activeSubPanel === "ai_studio" && aiTypingMode !== "none") && (() => {
-											const ks = activeTheme.keyStyle;
-											const isNeonTheme = activeTheme.themeVariant === "neon_rgb_edge";
-											const panelRadius = Math.max(8, Math.min(18, ks.cornerRadius || 10));
-											const cardShadow = `0 2px ${Math.min(8, ks.shadowRadius || 3)}px ${ks.shadowColor || "rgba(0,0,0,0.2)"}`;
-											const cardBgImage = ks.keyImageUrl ? `url(${ks.keyImageUrl})` : ks.useGradient ? `linear-gradient(${ks.gradientAngle ?? 145}deg, ${ks.gradientFrom || ks.backgroundColor}, ${ks.gradientTo || activeTheme.accentColor})` : ks.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.08) 100%)" : void 0;
-											const themedCardStyle = isNeonTheme ? {
-												backgroundColor: "#09090D",
-												color: "#F8FAFC",
-												borderRadius: `${panelRadius}px`,
-												border: `1.5px solid ${activeTheme.accentColor}`,
-												boxShadow: `0 0 8px ${activeTheme.accentColor}55`
-											} : {
-												backgroundColor: ks.backgroundColor,
-												color: ks.textColor,
-												borderRadius: `${panelRadius}px`,
-												border: ks.borderWidth ? `${Math.max(1, ks.borderWidth)}px solid ${ks.borderColor || "rgba(255,255,255,0.25)"}` : "1px solid rgba(148,163,184,0.22)",
-												boxShadow: cardShadow,
-												backgroundImage: cardBgImage,
-												backgroundSize: "cover",
-												backgroundPosition: "center",
-												backdropFilter: ks.backdropBlurPx ? `blur(${ks.backdropBlurPx}px)` : void 0
-											};
-											const specialBtnStyle = {
-												backgroundColor: activeTheme.specialKeyBgColor,
-												color: activeTheme.specialKeyTextColor,
-												borderRadius: `${Math.max(6, Math.min(12, ks.cornerRadius || 8))}px`,
-												border: ks.borderWidth ? `${Math.min(1.5, ks.borderWidth)}px solid ${ks.borderColor || "rgba(255,255,255,0.2)"}` : "1px solid rgba(148,163,184,0.2)"
-											};
-											const activeAccentText = getContrastTextColor(activeTheme.accentColor);
-											const subPanelTitle = activeSubPanel === "clipboard" ? `Clipboard (${clipboard.length})` : activeSubPanel === "emoji" ? "Emoji" : activeSubPanel === "shortcuts" ? "Text Shortcuts" : activeSubPanel === "layout_picker" ? "Select Layout" : activeSubPanel === "ai_studio" ? "TalGol AI Studio" : activeSubPanel === "task_menu" ? "Task Menu" : "Switch Keyboard";
-											const emojiFontPreset = state.settings.emojiFontPreset ?? "system";
-											const resolvedEmojiFont = resolveEmojiFontFamily(emojiFontPreset, state.settings.customEmojiFontId, state.customFonts);
-											const displayedEmojis = (() => {
-												if (emojiSearch.trim()) {
-													const q = emojiSearch.trim();
-													return ALL_EMOJIS.filter((em) => em.includes(q)).slice(0, 120);
-												}
-												if (emojiCategory === "recent") return recentEmojis;
-												if (emojiCategory === "all") return ALL_EMOJIS.slice(0, emojiAllLimit);
-												return EMOJI_CATEGORIES.find((c) => c.id === emojiCategory)?.emojis ?? ALL_EMOJIS.slice(0, 120);
-											})();
-											return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												onPointerDown: (e) => e.stopPropagation(),
-												className: "absolute inset-0 z-30 flex flex-col overflow-hidden backdrop-blur-md",
-												style: {
-													color: ks.textColor,
-													backgroundColor: "rgba(15, 23, 42, 0.42)"
-												},
-												children: [
-													activeSubPanel !== "emoji" && activeSubPanel !== "clipboard" && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "relative z-10 flex items-center justify-between px-3 py-2 border-b border-black/10 shrink-0",
-														style: {
-															backgroundColor: activeTheme.suggestionBar.backgroundColor,
-															color: activeTheme.suggestionBar.textColor
-														},
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "text-xs font-bold tracking-tight whitespace-nowrap truncate",
-															children: subPanelTitle
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-															className: "flex items-center gap-1.5 shrink-0",
-															children: [activeSubPanel === "layout_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																type: "button",
-																"data-testid": "layout-picker-reorder-btn",
-																onClick: () => {
-																	setLayoutPickerReorderMode((v) => !v);
-																	setDraggedLayoutId(null);
-																	setDragOverLayoutId(null);
-																	layoutDragStartRef.current = null;
-																	layoutDragMovedRef.current = false;
-																},
-																className: `h-6 px-2 rounded-full border text-[10px] font-bold flex items-center gap-1 shadow-xs active:scale-95 transition-all whitespace-nowrap ${layoutPickerReorderMode ? "bg-indigo-600 border-indigo-700 text-white" : "bg-white/95 hover:bg-white border-indigo-300 text-indigo-800"}`,
-																children: layoutPickerReorderMode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3 stroke-[3]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Done" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpDown, { className: "w-3 h-3 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Reorder" })] })
+																className: "px-2 py-0.5 rounded bg-teal-600 text-white text-[10px] font-semibold",
+																children: "Retry"
 															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																type: "button",
-																onClick: () => {
-																	setLayoutPickerReorderMode(false);
-																	setDraggedLayoutId(null);
-																	setDragOverLayoutId(null);
-																	setActiveSubPanel("none");
-																},
-																style: specialBtnStyle,
-																className: "text-[11px] px-2.5 py-1 font-semibold whitespace-nowrap shrink-0 hover:brightness-105 active:scale-95 transition-transform",
-																children: "Close"
+																onClick: () => setVoiceError(null),
+																className: "px-1.5 py-0.5 rounded bg-white/15 text-[10px]",
+																children: "✕"
 															})]
 														})]
-													}),
-													activeSubPanel === "emoji" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "relative z-10 flex items-center gap-1 px-2 py-1.5 border-b border-black/10 overflow-x-auto no-scrollbar shrink-0",
-														style: { backgroundColor: "rgba(15, 23, 42, 0.28)" },
-														children: [
-															/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													}) : pendingAddWord && activeSubPanel === "none" && activeLayout.category !== "calculator" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														"data-testid": "add-word-prompt",
+														className: "flex items-center justify-start gap-2 w-full px-1 py-0.5 min-w-0",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															"data-testid": "add-word-prompt-text",
+															style: pendingAddWord.lang === "banglish" || /[\u0980-\u09FF]/.test(pendingAddWord.word) ? bnSugFont ? { fontFamily: bnSugFont } : void 0 : enSugFont ? { fontFamily: enSugFont } : void 0,
+															className: "px-2.5 py-0.5 rounded-full bg-white/95 text-slate-900 border border-slate-300/80 text-[12px] font-bold truncate max-w-[210px] shadow-2xs",
+															children: pendingAddWord.lang === "banglish" && pendingAddWord.bangla ? `${pendingAddWord.word} ➽ ${pendingAddWord.bangla}` : pendingAddWord.word
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-1.5 shrink-0",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																type: "button",
-																onClick: () => setEmojiCategory("recent"),
-																style: emojiCategory === "recent" ? {
-																	backgroundColor: activeTheme.accentColor,
-																	color: activeAccentText
-																} : void 0,
-																className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${emojiCategory === "recent" ? "" : "bg-white/10 hover:bg-white/20"}`,
-																children: "🕒 Recent"
-															}),
-															EMOJI_CATEGORIES.map((cat) => {
-																const active = emojiCategory === cat.id;
-																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																"data-testid": "add-word-confirm-btn",
+																"aria-label": `Add ${pendingAddWord.word} to dictionary`,
+																title: pendingAddWord.lang === "banglish" ? "Open Banglish dictionary panel" : "Add to dictionary",
+																onPointerDown: (e) => e.preventDefault(),
+																onClick: () => {
+																	const target = pendingAddWord;
+																	setPendingAddWord(null);
+																	if (target.lang === "banglish") {
+																		setPendingRankBoost(null);
+																		setBanglishPanelActiveField("bangla");
+																		banglishPanelActiveFieldRef.current = "bangla";
+																		banglishDraftCursorRef.current = 0;
+																		banglishDraftAnchorRef.current = null;
+																		setBanglishAddDraft({
+																			banglish: target.word,
+																			bangla: ""
+																		});
+																		requestAnimationFrame(() => {
+																			banglishPanelBnInputRef.current?.focus({ preventScroll: true });
+																		});
+																		return;
+																	}
+																	if (addUserDictionaryWord(target.lang, target.word)) showToast(`"${target.word}" যুক্ত হয়েছে`);
+																},
+																className: "h-6 min-w-[32px] px-2.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-200/80 shadow-xs flex items-center justify-center active:scale-95 transition-transform",
+																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 stroke-[3]" })
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																"data-testid": "add-word-dismiss-btn",
+																"aria-label": "Dismiss add word prompt",
+																title: "Dismiss",
+																onPointerDown: (e) => e.preventDefault(),
+																onClick: () => {
+																	setPendingAddWord(null);
+																},
+																className: "h-6 min-w-[32px] px-2.5 rounded-full bg-rose-500/90 hover:bg-rose-600 text-white border border-rose-200/80 shadow-xs flex items-center justify-center active:scale-95 transition-transform",
+																children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5 stroke-[2.8]" })
+															})]
+														})]
+													}) : toolsVisible ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "flex items-center gap-1 min-w-max",
+														children: getEffectiveSuggestionToolOrder(state.settings.suggestionToolOrder, state.settings.customSuggestionTools).filter((id) => isSuggestionToolVisible(id, state.settings.hiddenSuggestionTools)).map((toolId) => {
+															switch (toolId) {
+																case "voice_lang": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => onUpdateState((prev) => ({
+																		...prev,
+																		settings: {
+																			...prev.settings,
+																			voiceLang: prev.settings.voiceLang === "bn-BD" ? "en-US" : "bn-BD"
+																		}
+																	})),
+																	className: "px-2 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-semibold shrink-0",
+																	title: "Switch Voice Language (Bangla / English)",
+																	children: state.settings.voiceLang === "bn-BD" ? "বাংলা" : "ENG"
+																}, toolId);
+																case "voice_mic": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: startVoiceInput,
+																	className: "group w-8 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0",
+																	title: "Start Voice Input (Bangla / English)",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "voice_eraser": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: eraseVoiceTypedText,
+																	className: "group w-8 h-7 rounded-lg bg-white/10 hover:bg-rose-500/30 flex items-center justify-center shrink-0",
+																	title: "Voice Text Eraser (Delete new voice text)",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "task_menu": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	"data-testid": "toolbar-task-menu-btn",
+																	"aria-label": "Task Menu",
+																	onClick: () => {
+																		setToolsVisible(false);
+																		setActiveSubPanel((p) => p === "task_menu" ? "none" : "task_menu");
+																	},
+																	className: "group w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-transform active:scale-90 border border-white/60 shadow-[0_2px_5px_rgba(37,99,235,0.26),inset_0_1px_1px_rgba(255,255,255,0.75)] hover:brightness-110",
+																	style: { background: "linear-gradient(135deg, #60A5FA 0%, #3B82F6 50%, #6366F1 100%)" },
+																	title: "Task Menu",
+																	children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutGrid, { className: "w-3.5 h-3.5 text-white" })
+																}, toolId);
+																case "ai_studio": return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																	type: "button",
+																	"data-testid": "toolbar-ai-studio-btn",
+																	"aria-label": "TalGol AI Studio",
+																	onClick: () => {
+																		setToolsVisible(false);
+																		setActiveSubPanel((p) => p === "ai_studio" ? "none" : "ai_studio");
+																	},
+																	className: "group px-1.5 h-6 rounded-full flex items-center justify-center gap-0.5 shrink-0 transition-transform active:scale-90 shadow-[0_2px_6px_rgba(124,58,237,0.4),inset_0_1px_1px_rgba(255,255,255,0.6)] border border-white/55 hover:brightness-110",
+																	style: { background: "linear-gradient(135deg, #22D3EE 0%, #6366F1 52%, #A855F7 100%)" },
+																	title: "TalGol AI Studio",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "w-3 h-3 text-yellow-200 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "text-[10px] font-black tracking-tight text-white leading-none",
+																		children: "AI"
+																	})]
+																}, toolId);
+																case "emoji": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																	type: "button",
 																	onClick: () => {
-																		setEmojiCategory(cat.id);
-																		setEmojiSearch("");
+																		setToolsVisible(false);
+																		executeAction("Open emoji");
 																	},
-																	style: active ? {
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "emoji" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Emoji",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ColorfulEmojiGifSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smile, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "clipboard": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => {
+																		setToolsVisible(false);
+																		executeAction("Open Clipboard");
+																	},
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "clipboard" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Clipboard",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VibrantClipboardSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ClipboardList, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "numpad": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "main" : "numpad"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "numpad" && activeLayout.subCategory !== "numpad_bengali" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Numpad",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(NumpadGridSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Hash, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "numpad2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.subCategory === "numpad_bengali" ? "main" : "numpadBengali"),
+																	className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.subCategory === "numpad_bengali" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
+																	title: "Numpad 2 (Bangla)",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Numpad2BanglaSvg, { className: "w-4 h-4" }) : "১২৩"
+																}, toolId);
+																case "symbol": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "main" : "symbol"),
+																	className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.category === "symbol" && activeLayout.subCategory !== "symbol_2" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
+																	title: "Symbol 1",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolPrimarySvg, { className: "w-4 h-4" }) : "#+="
+																}, toolId);
+																case "symbol2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.subCategory === "symbol_2" ? "main" : "symbol2"),
+																	className: `group h-7 rounded-lg flex items-center justify-center shrink-0 text-[10px] font-bold ${sugCfg.colorfulIcons ? "w-8" : "px-2"} ${activeLayout.subCategory === "symbol_2" ? "bg-white/25" : sugCfg.colorfulIcons ? "hover:bg-white/15" : "bg-white/10 hover:bg-white/20"}`,
+																	title: "Symbol 2",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SymbolExtendedSvg, { className: "w-4 h-4" }) : "★☆"
+																}, toolId);
+																case "phone": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "phone" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Phone / Quick Panel",
+																	children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Phone, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "themes": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "phone" ? "main" : "phone"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "phone" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Keyboard Themes",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemePaletteSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Palette, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "calculator": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "calculator" ? "main" : "calculator"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "calculator" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Calculator",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CalcGemSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calculator, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "edit": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "main" : "edit"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeLayout.category === "edit" && activeLayout.subCategory !== "edit_2" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Text Edit Pad",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditNibSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenTool, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "edit2": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => switchLayoutByCategory(activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "main" : "edit2"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 relative ${activeLayout.category === "edit" && activeLayout.subCategory === "edit_2" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Text Edit Pad2",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EditPad2Svg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																		className: "relative inline-flex items-center justify-center",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PenTool, { className: `w-3.5 h-3.5 ${iconStrokeClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "text-[8px] font-extrabold leading-none ml-0.5",
+																			children: "2"
+																		})]
+																	})
+																}, toolId);
+																case "layout_picker": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => {
+																		setToolsVisible(false);
+																		executeAction("Open layout picker");
+																	},
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "layout_picker" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Layout Picker",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LayoutBlocksSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Grid3x3, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "shortcuts": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => {
+																		setToolsVisible(false);
+																		executeAction("Open text shortcuts");
+																	},
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeSubPanel === "shortcuts" ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Text Shortcuts",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MagicWandSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Zap, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "resize": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => executeAction("TOGGLE_RESIZE"),
+																	className: `group w-8 h-7 rounded-lg flex items-center justify-center shrink-0 ${resizeInlineOpen ? "bg-white/25" : "hover:bg-white/15"}`,
+																	title: "Resize Keyboard",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResizeKeyboardSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																case "home": return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => onNavigateTab("home"),
+																	className: "group w-8 h-7 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0",
+																	title: "App Home Menu",
+																	children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(AppGearSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+																}, toolId);
+																default: {
+																	const customTool = (state.settings.customSuggestionTools ?? []).find((c) => c.id === toolId);
+																	if (!customTool) return null;
+																	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																		type: "button",
+																		onClick: () => executeCustomSuggestionTool(customTool),
+																		className: "group w-8 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0",
+																		title: customTool.label,
+																		children: renderSuggestionCustomToolIcon(customTool.iconId, `w-3.5 h-3.5 ${iconStrokeClass}`)
+																	}, toolId);
+																}
+															}
+														})
+													}) : activeLayout.category === "calculator" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center justify-between gap-2 w-full min-w-max px-1",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-1.5 text-xs font-mono-tabular truncate max-w-[200px]",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calculator, { className: "w-3.5 h-3.5 shrink-0 opacity-80" }), liveCalcState?.expr ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "opacity-85 truncate",
+																children: liveCalcState.expr
+															}), liveCalcState.result !== null && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																className: "font-bold text-teal-300 shrink-0",
+																children: ["= ", liveCalcState.result]
+															})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "opacity-70",
+																children: "Calculator: যেমন 25×4"
+															})]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-1 shrink-0",
+															children: [liveCalcState?.result !== null && liveCalcState?.result !== void 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																type: "button",
+																onClick: () => {
+																	insertStringAtCursor(` = ${liveCalcState.result}`);
+																	calcJustEvaluatedRef.current = true;
+																},
+																className: "px-2 py-0.5 rounded bg-teal-600 text-white text-[11px] font-semibold",
+																children: ["= ", liveCalcState.result]
+															}), liveCalcState?.expr && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																type: "button",
+																onClick: () => {
+																	const trailingLen = liveCalcState.expr.length;
+																	const before = text.slice(0, cursor);
+																	const idx = before.lastIndexOf(liveCalcState.expr);
+																	if (idx >= 0) {
+																		if (imeOnlyMode) {
+																			const delCount = before.length - idx;
+																			getNativeImeConnection()?.deleteSurrounding?.(delCount, 0);
+																			if (imeShadowRef.current.synced) imeShadowRef.current = {
+																				textBefore: applyShadowBufferDelete(imeShadowRef.current.textBefore, delCount),
+																				synced: true
+																			};
+																		}
+																		const next = text.slice(0, idx) + text.slice(cursor);
+																		commitTextChange(next, idx);
+																	} else if (trailingLen > 0) deleteOneChar(false);
+																},
+																className: "px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-[11px] font-semibold",
+																children: "C"
+															})]
+														})]
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-1.5 min-w-max py-0.5",
+														children: [sugCfg.buddyEnabled !== false && sugCfg.buddyPlacement === "beside" && (() => {
+															const activeSlots = (sugCfg.buddySlots && sugCfg.buddySlots.length > 0 ? sugCfg.buddySlots : [{
+																id: sugCfg.buddy || "talgol_photo_boy",
+																enabled: true,
+																outfit: sugCfg.buddyOutfit || "none",
+																outfitColor: sugCfg.buddyOutfitColor || "#7C3AED",
+																primaryColor: sugCfg.buddyColor || "#38BDF8",
+																hatEnabled: sugCfg.buddyHatEnabled || false,
+																hat: sugCfg.buddyAccessory || "cap",
+																hatColor: sugCfg.buddyHatColor || "#F59E0B",
+																glassesEnabled: sugCfg.buddyGlassesEnabled || false,
+																glassesStyle: sugCfg.buddyGlassesStyle || "cool_shades",
+																glassesColor: sugCfg.buddyGlassesColor || "#0F172A",
+																extraAccessory: sugCfg.buddyExtraAccessory || "none",
+																animationPreset: sugCfg.buddyAnimationPreset || "auto_smart"
+															}]).filter((s) => s.enabled !== false).slice(0, 3);
+															if (activeSlots.length === 0) return null;
+															const besideH = Math.max(22, Math.min(42, suggestionBarH - 6));
+															const besideW = Math.max(38, Math.round(besideH * ((sugCfg.buddyWidthPx ?? 92) / Math.max(28, sugCfg.buddyHeightPx ?? 48))));
+															return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "flex items-center gap-1 shrink-0 pr-1 select-none pointer-events-none",
+																children: activeSlots.map((s, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DeskBuddyRenderer, {
+																	buddyId: s.id,
+																	sizePx: besideH,
+																	widthPx: besideW,
+																	primaryColor: s.primaryColor,
+																	outfit: s.outfit,
+																	outfitColor: s.outfitColor,
+																	hatEnabled: s.hatEnabled,
+																	hat: s.hat,
+																	hatColor: s.hatColor,
+																	glassesEnabled: s.glassesEnabled,
+																	glassesStyle: s.glassesStyle,
+																	glassesColor: s.glassesColor,
+																	isTyping: isBuddyTyping,
+																	typingSpeedCps: buddyTypingSpeed,
+																	typingZone: buddyTypingZone,
+																	typingXPct: buddyTypingXPct,
+																	idleSubState: buddyIdleSubState,
+																	functionalReaction: buddyFunctionalReaction,
+																	activeActivity: buddyActiveActivity,
+																	animationSpeed: sugCfg.buddyAnimationSpeed ?? 1
+																}, `beside-${idx}-${s.id}`))
+															});
+														})(), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: `flex items-center py-0.5 ${isDewdropDividerBar ? "w-full justify-evenly gap-0.5 overflow-hidden" : "min-w-max gap-1.5"}`,
+															children: (isDewdropDividerBar ? suggestions.slice(0, 4) : suggestions).map((word, sIdx) => {
+																const canReplaceTyped = currentTypedWord.length > 0;
+																const isPrimary = sIdx === 0;
+																const isTapped = tappedSuggestionWord === word;
+																const wordFontFamily = /[\u0980-\u09FF]/.test(word) ? bnSugFont : enSugFont;
+																const dynColor = sugCfg.dynamicChipColors !== false && sugVisuals.dynamicChipColors.length > 0 ? sugVisuals.dynamicChipColors[sIdx % sugVisuals.dynamicChipColors.length] : void 0;
+																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_react.Fragment, { children: [isDewdropDividerBar && sIdx > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "h-3.5 w-[1.2px] bg-sky-900/40 shrink-0",
+																	"aria-hidden": "true"
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																	type: "button",
+																	"data-testid": "suggestion-chip",
+																	"data-word": word,
+																	onContextMenu: (e) => e.preventDefault(),
+																	onPointerDown: (e) => {
+																		if (e.button !== 0 && e.pointerType === "mouse") return;
+																		suggestionLongPressTriggeredRef.current = false;
+																		clearSuggestionLongPressTimer();
+																		suggestionLongPressStartRef.current = {
+																			x: e.clientX,
+																			y: e.clientY
+																		};
+																		const pressedWord = word;
+																		const pressedQuery = currentTypedWord;
+																		const pressedLang = suggestionQueryLang;
+																		suggestionLongPressTimerRef.current = window.setTimeout(() => {
+																			suggestionLongPressTriggeredRef.current = true;
+																			suggestionLongPressTimerRef.current = null;
+																			suggestionLongPressStartRef.current = null;
+																			if (state.settings.hapticFeedback && typeof navigator !== "undefined" && navigator.vibrate) try {
+																				navigator.vibrate(18);
+																			} catch {}
+																			setBanglishAddDraft(null);
+																			setPendingRankBoost({
+																				word: pressedWord,
+																				query: pressedQuery,
+																				lang: pressedLang,
+																				currentRank: getSuggestionWordRank(pressedLang, pressedQuery, pressedWord)
+																			});
+																		}, 480);
+																	},
+																	onPointerMove: (e) => {
+																		const start = suggestionLongPressStartRef.current;
+																		if (!start) return;
+																		if (Math.abs(e.clientX - start.x) > 10 || Math.abs(e.clientY - start.y) > 10) clearSuggestionLongPressTimer();
+																	},
+																	onPointerUp: clearSuggestionLongPressTimer,
+																	onPointerCancel: clearSuggestionLongPressTimer,
+																	onPointerLeave: clearSuggestionLongPressTimer,
+																	onClick: () => {
+																		if (suggestionLongPressTriggeredRef.current) {
+																			suggestionLongPressTriggeredRef.current = false;
+																			return;
+																		}
+																		clearPendingAddWord();
+																		if (effectiveSound.enabled && effectiveSound.suggestionSoundId) playBuiltInSound("pop", effectiveSound.volume / 100);
+																		setTappedSuggestionWord(word);
+																		window.setTimeout(() => setTappedSuggestionWord((curr) => curr === word ? null : curr), 320);
+																		insertStringAtCursor(banglishAddDraftRef.current ? word : word + " ", canReplaceTyped ? currentTypedWord.length : 0);
+																	},
+																	style: isDewdropDividerBar ? {
+																		background: "transparent",
+																		borderColor: "transparent",
+																		color: "#0B192C",
+																		...wordFontFamily ? { fontFamily: wordFontFamily } : {},
+																		...customSugFontSize ? { fontSize: `${customSugFontSize}px` } : {},
+																		animationDelay: entranceAnimClass ? `${Math.min(5, sIdx) * 28}ms` : void 0
+																	} : {
+																		...isPrimary ? sugVisuals.primaryChipStyle : sugVisuals.chipBaseStyle,
+																		...dynColor && !isPrimary ? {
+																			borderColor: `${dynColor}88`,
+																			boxShadow: `0 2px 8px ${dynColor}26`
+																		} : {},
+																		...wordFontFamily ? { fontFamily: wordFontFamily } : {},
+																		...customSugFontSize ? { fontSize: `${customSugFontSize}px` } : {},
+																		animationDelay: entranceAnimClass ? `${Math.min(5, sIdx) * 28}ms` : void 0
+																	},
+																	className: `relative overflow-hidden ${isDewdropDividerBar ? "px-2.5 rounded-full hover:bg-white/30 font-semibold" : `px-3 font-medium ${chipBaseClass}`} transition-transform duration-150 hover:scale-[1.04] active:scale-95 whitespace-nowrap shrink-0 flex items-center ${!isDewdropDividerBar && isPrimary && sugCfg.ambientGlowOnPrimary ? "animate-talgol-primary-breathe font-semibold" : ""} ${sugCfg.tapEffect && sugCfg.tapEffect !== "none" && sugCfg.tapEffect !== "ripple" && sugCfg.tapEffect !== "squish_bounce" ? `animate-talgol-sug-${sugCfg.tapEffect}` : ""} ${isTapped && sugCfg.tapEffect === "squish_bounce" ? "animate-talgol-sug-squish" : entranceAnimClass} ${customSugFontSize ? "py-1" : isCompactBar ? "py-0.5 text-[11px]" : isTallBar ? "py-1.5 text-sm" : "py-1 text-xs"}`,
+																	children: [
+																		isTapped && sugCfg.tapEffect === "ripple" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "absolute inset-0 rounded-xl animate-talgol-ripple pointer-events-none",
+																			style: {
+																				backgroundColor: activeTheme.accentColor,
+																				opacity: .4
+																			}
+																		}),
+																		!isDewdropDividerBar && isPrimary && sugCfg.ambientGlowOnPrimary && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "absolute inset-0 pointer-events-none opacity-25 animate-talgol-shimmer",
+																			style: { backgroundImage: "linear-gradient(110deg, transparent 25%, rgba(255,255,255,0.85) 50%, transparent 75%)" }
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "relative z-10",
+																			children: word
+																		})
+																	]
+																})] }, `${currentTypedWord}:${word}:${sIdx}`);
+															})
+														})]
+													})
+												}),
+												isDualToolbarTop || isSingleDewdropTop ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "relative z-10 flex items-center gap-1 shrink-0",
+													children: [isSingleDewdropTop && !isListening && !toolsVisible && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: startVoiceInput,
+														style: {
+															width: `${Math.max(24, barBtnSize)}px`,
+															height: `${Math.max(24, barBtnSize)}px`,
+															background: "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.94) 0%, rgba(186,230,253,0.7) 65%, rgba(56,189,248,0.45) 100%)",
+															border: "1.2px solid rgba(255,255,255,0.92)"
+														},
+														className: "rounded-full flex items-center justify-center shrink-0 hover:brightness-105 active:scale-90",
+														title: "Voice Input",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" })
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => setToolsVisible((v) => !v),
+														style: {
+															width: `${Math.max(24, barBtnSize)}px`,
+															height: `${Math.max(24, barBtnSize)}px`,
+															background: "linear-gradient(180deg, rgba(125, 211, 252, 0.96) 0%, rgba(37, 99, 235, 0.9) 100%)",
+															border: "1.2px solid rgba(255, 255, 255, 0.88)",
+															boxShadow: "inset 0 1px 0 rgba(255,255,255,0.75), 0 2px 6px rgba(37,99,235,0.3)"
+														},
+														className: "rounded-full flex items-center justify-center shrink-0 text-white hover:brightness-110 transition-transform active:scale-90",
+														title: toolsVisible ? "Show Suggestion Words" : "Show All Tools",
+														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronDown, { className: `w-4 h-4 text-white drop-shadow-sm transition-transform duration-200 ${toolsVisible ? "rotate-180" : ""}` })
+													})]
+												}) : !isListening && !voiceError && !toolsVisible && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "relative z-10 flex items-center gap-0.5 shrink-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: startVoiceInput,
+														style: {
+															width: `${barBtnSize}px`,
+															height: `${barBtnSize}px`
+														},
+														className: "group rounded-lg hover:bg-white/15 flex items-center justify-center",
+														title: "Voice Input",
+														children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(VoiceWaveSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+													}), voiceRanges.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: eraseVoiceTypedText,
+														style: {
+															width: `${barBtnSize}px`,
+															height: `${barBtnSize}px`
+														},
+														className: "group rounded-lg hover:bg-rose-500/30 flex items-center justify-center",
+														title: "Erase newly voice-dictated text",
+														children: sugCfg.colorfulIcons ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EraserSparkSvg, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: `w-3.5 h-3.5 ${iconStrokeClass}` })
+													})]
+												})
+											]
+										}) });
+									})(),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: `relative z-10 ${isDetachedTop ? "overflow-hidden shadow-lg" : ""}`,
+										style: {
+											...isDetachedTop ? {
+												borderRadius: `${matrixRadiusPx}px`,
+												border: useAccentRim ? `1px solid ${activeTheme.accentColor}44` : "1px solid rgba(148,163,184,0.22)",
+												boxShadow: useGlassTint ? "0 -2px 14px rgba(2,6,23,0.16), inset 0 1px 0 rgba(255,255,255,0.18)" : "0 4px 12px rgba(2,6,23,0.12)"
+											} : {},
+											...activeSubPanel === "ai_studio" && aiTypingMode === "none" || activeSubPanel === "task_menu" ? { minHeight: "286px" } : {}
+										},
+										children: [
+											isDetachedTop && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ThemeBackgroundLayer, { config: resolvedBackground }), pandoraCfg.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PandoraAnimatedOverlay, {
+												config: pandoraCfg,
+												typingBoostNonce
+											})] }),
+											activeLayout.category === "phone" && activeSubPanel === "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "absolute inset-0 z-20 bg-slate-950/92 backdrop-blur-md text-white p-3 flex flex-col overflow-hidden",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "flex items-center justify-between pb-2 border-b border-white/10 shrink-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-1.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Palette, { className: "w-3.5 h-3.5 text-teal-400" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "text-xs font-semibold",
+															children: [
+																"Keyboard Themes (",
+																state.themes.length,
+																")"
+															]
+														})]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-1.5",
+														children: [!imeOnlyMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => onNavigateTab("talgol_themes"),
+															className: "text-[11px] text-teal-300 hover:text-teal-200 px-2 py-1 rounded-lg bg-white/10 font-medium",
+															children: "Customize"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => switchLayoutByCategory("main"),
+															className: "text-[11px] text-white px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 font-semibold",
+															children: "← Keyboard"
+														})]
+													})]
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: "flex-1 overflow-y-auto thin-scrollbar pt-2",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "grid grid-cols-2 gap-2",
+														children: state.themes.map((theme) => {
+															const isActive = theme.id === state.activeThemeId;
+															const bgPreview = theme.defaultBackground.type === "gradient" ? `linear-gradient(${theme.defaultBackground.gradientAngle}deg, ${theme.defaultBackground.gradientFrom}, ${theme.defaultBackground.gradientTo})` : theme.defaultBackground.mediaUrl ? `url(${theme.defaultBackground.mediaUrl}) center/cover` : theme.defaultBackground.solidColor;
+															return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																type: "button",
+																onClick: () => {
+																	onUpdateState((prev) => ({
+																		...prev,
+																		activeThemeId: theme.id
+																	}));
+																	showToast(`Theme: ${theme.name}`);
+																},
+																className: `rounded-xl p-2 text-left transition-all border flex flex-col gap-1.5 ${isActive ? "border-teal-400 bg-teal-500/20 ring-1 ring-teal-400" : "border-white/10 bg-white/5 hover:bg-white/10"}`,
+																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "h-9 w-full rounded-lg p-1.5 flex items-center justify-between gap-1 border border-white/10",
+																	style: { background: bgPreview },
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																		className: "flex items-center gap-1",
+																		children: [
+																			"অ",
+																			"ক",
+																			"A"
+																		].map((ch, chipIdx) => {
+																			const neonCols = [
+																				"#3B82F6",
+																				"#22C55E",
+																				"#EAB308"
+																			];
+																			return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "px-1.5 py-0.5 rounded text-[9px] font-bold shadow-sm",
+																				style: theme.themeVariant === "neon_rgb_edge" ? {
+																					backgroundColor: "#09090D",
+																					color: "#FFFFFF",
+																					border: `1.5px solid ${neonCols[chipIdx % neonCols.length]}`,
+																					boxShadow: `0 0 6px ${neonCols[chipIdx % neonCols.length]}66`
+																				} : {
+																					backgroundColor: theme.keyStyle.backgroundColor,
+																					color: theme.keyStyle.textColor,
+																					border: theme.keyStyle.borderWidth ? `${Math.min(1.5, theme.keyStyle.borderWidth)}px solid ${theme.keyStyle.borderColor || "#8D654A"}` : void 0
+																				},
+																				children: ch
+																			}, ch);
+																		})
+																	}), theme.themeVariant && !theme.disableVariantStickers && [
+																		"capybara_cream",
+																		"arctic_igloo",
+																		"purple_lanterns",
+																		"pine_holiday",
+																		"strawberry_bear",
+																		"tropical_beach",
+																		"daisy_meadow",
+																		"omnom_frog",
+																		"monster_pearl",
+																		"lime_citrus",
+																		"deep_space",
+																		"rose_hearts"
+																	].includes(theme.themeVariant) ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SchemeMotifStickerSvg, {
+																		variant: theme.themeVariant,
+																		role: "space",
+																		className: "w-7 h-4 shrink-0"
+																	}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "w-3.5 h-3.5 rounded-full border border-white/40 shrink-0",
+																		style: { backgroundColor: theme.accentColor }
+																	})]
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "flex items-center justify-between gap-1",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		className: "min-w-0",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																			className: "text-[11px] font-semibold truncate text-white",
+																			children: theme.name
+																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																			className: "text-[9px] text-slate-400 capitalize",
+																			children: theme.source === "playstore" ? "Play Store" : theme.source
+																		})]
+																	}), isActive && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "w-5 h-5 rounded-full bg-teal-500 text-white flex items-center justify-center shrink-0",
+																		children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3" })
+																	})]
+																})]
+															}, theme.id);
+														})
+													})
+												})]
+											}),
+											activeSubPanel !== "none" && !(activeSubPanel === "ai_studio" && aiTypingMode !== "none") && (() => {
+												const ks = activeTheme.keyStyle;
+												const isNeonTheme = activeTheme.themeVariant === "neon_rgb_edge";
+												const panelRadius = Math.max(8, Math.min(18, ks.cornerRadius || 10));
+												const cardShadow = `0 2px ${Math.min(8, ks.shadowRadius || 3)}px ${ks.shadowColor || "rgba(0,0,0,0.2)"}`;
+												const cardBgImage = ks.keyImageUrl ? `url(${ks.keyImageUrl})` : ks.useGradient ? `linear-gradient(${ks.gradientAngle ?? 145}deg, ${ks.gradientFrom || ks.backgroundColor}, ${ks.gradientTo || activeTheme.accentColor})` : ks.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.08) 100%)" : void 0;
+												const themedCardStyle = isNeonTheme ? {
+													backgroundColor: "#09090D",
+													color: "#F8FAFC",
+													borderRadius: `${panelRadius}px`,
+													border: `1.5px solid ${activeTheme.accentColor}`,
+													boxShadow: `0 0 8px ${activeTheme.accentColor}55`
+												} : {
+													backgroundColor: ks.backgroundColor,
+													color: ks.textColor,
+													borderRadius: `${panelRadius}px`,
+													border: ks.borderWidth ? `${Math.max(1, ks.borderWidth)}px solid ${ks.borderColor || "rgba(255,255,255,0.25)"}` : "1px solid rgba(148,163,184,0.22)",
+													boxShadow: cardShadow,
+													backgroundImage: cardBgImage,
+													backgroundSize: "cover",
+													backgroundPosition: "center",
+													backdropFilter: ks.backdropBlurPx ? `blur(${ks.backdropBlurPx}px)` : void 0
+												};
+												const specialBtnStyle = {
+													backgroundColor: activeTheme.specialKeyBgColor,
+													color: activeTheme.specialKeyTextColor,
+													borderRadius: `${Math.max(6, Math.min(12, ks.cornerRadius || 8))}px`,
+													border: ks.borderWidth ? `${Math.min(1.5, ks.borderWidth)}px solid ${ks.borderColor || "rgba(255,255,255,0.2)"}` : "1px solid rgba(148,163,184,0.2)"
+												};
+												const activeAccentText = getContrastTextColor(activeTheme.accentColor);
+												const subPanelTitle = activeSubPanel === "clipboard" ? `Clipboard (${clipboard.length})` : activeSubPanel === "emoji" ? "Emoji" : activeSubPanel === "shortcuts" ? "Text Shortcuts" : activeSubPanel === "layout_picker" ? "Select Layout" : activeSubPanel === "ai_studio" ? "TalGol AI Studio" : activeSubPanel === "task_menu" ? "Task Menu" : "Switch Keyboard";
+												const emojiFontPreset = state.settings.emojiFontPreset ?? "system";
+												const resolvedEmojiFont = resolveEmojiFontFamily(emojiFontPreset, state.settings.customEmojiFontId, state.customFonts);
+												const displayedEmojis = (() => {
+													if (emojiSearch.trim()) {
+														const q = emojiSearch.trim();
+														return ALL_EMOJIS.filter((em) => em.includes(q)).slice(0, 120);
+													}
+													if (emojiCategory === "recent") return recentEmojis;
+													if (emojiCategory === "all") return ALL_EMOJIS.slice(0, emojiAllLimit);
+													return EMOJI_CATEGORIES.find((c) => c.id === emojiCategory)?.emojis ?? ALL_EMOJIS.slice(0, 120);
+												})();
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													onPointerDown: (e) => e.stopPropagation(),
+													className: "absolute inset-0 z-30 flex flex-col overflow-hidden backdrop-blur-md",
+													style: {
+														color: ks.textColor,
+														backgroundColor: "rgba(15, 23, 42, 0.42)"
+													},
+													children: [
+														activeSubPanel !== "emoji" && activeSubPanel !== "clipboard" && activeSubPanel !== "ai_studio" && activeSubPanel !== "task_menu" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "relative z-10 flex items-center justify-between px-3 py-2 border-b border-black/10 shrink-0",
+															style: {
+																backgroundColor: activeTheme.suggestionBar.backgroundColor,
+																color: activeTheme.suggestionBar.textColor
+															},
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "text-xs font-bold tracking-tight whitespace-nowrap truncate",
+																children: subPanelTitle
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex items-center gap-1.5 shrink-0",
+																children: [activeSubPanel === "layout_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	"data-testid": "layout-picker-reorder-btn",
+																	onClick: () => {
+																		setLayoutPickerReorderMode((v) => !v);
+																		setDraggedLayoutId(null);
+																		setDragOverLayoutId(null);
+																		layoutDragStartRef.current = null;
+																		layoutDragMovedRef.current = false;
+																	},
+																	className: `h-6 px-2 rounded-full border text-[10px] font-bold flex items-center gap-1 shadow-xs active:scale-95 transition-all whitespace-nowrap ${layoutPickerReorderMode ? "bg-indigo-600 border-indigo-700 text-white" : "bg-white/95 hover:bg-white border-indigo-300 text-indigo-800"}`,
+																	children: layoutPickerReorderMode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3 stroke-[3]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Done" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUpDown, { className: "w-3 h-3 stroke-[2.5]" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Reorder" })] })
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => {
+																		setLayoutPickerReorderMode(false);
+																		setDraggedLayoutId(null);
+																		setDragOverLayoutId(null);
+																		setActiveSubPanel("none");
+																	},
+																	style: specialBtnStyle,
+																	className: "text-[11px] px-2.5 py-1 font-semibold whitespace-nowrap shrink-0 hover:brightness-105 active:scale-95 transition-transform",
+																	children: "Close"
+																})]
+															})]
+														}),
+														activeSubPanel === "emoji" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "relative z-10 flex items-center gap-1 px-2 py-1.5 border-b border-black/10 overflow-x-auto no-scrollbar shrink-0",
+															style: { backgroundColor: "rgba(15, 23, 42, 0.28)" },
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																	type: "button",
+																	onClick: () => setEmojiCategory("recent"),
+																	style: emojiCategory === "recent" ? {
 																		backgroundColor: activeTheme.accentColor,
 																		color: activeAccentText
 																	} : void 0,
-																	className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${active ? "" : "bg-white/10 hover:bg-white/20"}`,
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: cat.icon }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: cat.label })]
-																}, cat.id);
-															}),
-															/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																type: "button",
-																onClick: () => {
-																	setEmojiCategory("all");
-																	setEmojiAllLimit(140);
-																	setEmojiSearch("");
-																},
-																style: emojiCategory === "all" ? {
-																	backgroundColor: activeTheme.accentColor,
-																	color: activeAccentText
-																} : void 0,
-																className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${emojiCategory === "all" ? "" : "bg-white/10 hover:bg-white/20"}`,
-																children: [
-																	"✨ All (",
-																	ALL_EMOJIS.length,
-																	")"
-																]
-															})
-														]
-													}),
-													activeSubPanel === "task_menu" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "relative z-10 flex-1 min-h-0 flex flex-col",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TalGolTaskMenuPanel, {
-															order: state.settings.taskMenuOrder,
-															onReorder: (nextOrder) => onUpdateState((prev) => ({
-																...prev,
-																settings: {
-																	...prev.settings,
-																	taskMenuOrder: nextOrder
-																}
-															})),
-															onSelectLayout: (cat) => {
-																switchLayoutByCategory(cat);
-																setActiveSubPanel("none");
-															},
-															onOpenSubPanel: (panel) => setActiveSubPanel(panel),
-															onNavigateTab: (tab) => onNavigateTab(tab),
-															onClose: () => setActiveSubPanel("none")
-														})
-													}) : activeSubPanel === "ai_studio" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "relative z-10 flex-1 min-h-0 flex flex-col",
-														children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TalGolAiStudioPanel, {
-															currentText: text,
-															promptValue: aiPromptDraft,
-															onPromptChange: setAiPromptDraft,
-															chatValue: aiChatDraft,
-															onChatChange: setAiChatDraft,
-															autoRunAction: aiAutoRunAction,
-															onAutoRunHandled: () => setAiAutoRunAction(null),
-															onRequestKeyboardTyping: (target) => setAiTypingMode(target),
-															smartFormattingEnabled: Boolean(mergeAiVoiceHubConfig(state.settings.aiVoiceHub).smartFormatting),
-															onInsertText: (val) => {
-																insertStringAtCursor(val);
-																setActiveSubPanel("none");
-																setAiTypingMode("none");
-															},
-															onReplaceText: (val) => {
-																commitTextChange(val, val.length);
-																setActiveSubPanel("none");
-																setAiTypingMode("none");
-															},
-															onStartVoiceAi: () => {
-																setActiveSubPanel("none");
-																setAiTypingMode("none");
-																startVoiceInput();
-															},
-															onOpenEmoji: () => {
-																setAiTypingMode("none");
-																setActiveSubPanel("emoji");
-															},
-															onToggleSmartFormatting: () => onUpdateState((prev) => {
-																const hub = mergeAiVoiceHubConfig(prev.settings.aiVoiceHub);
-																return {
+																	className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${emojiCategory === "recent" ? "" : "bg-white/10 hover:bg-white/20"}`,
+																	children: "🕒 Recent"
+																}),
+																EMOJI_CATEGORIES.map((cat) => {
+																	const active = emojiCategory === cat.id;
+																	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																		type: "button",
+																		onClick: () => {
+																			setEmojiCategory(cat.id);
+																			setEmojiSearch("");
+																		},
+																		style: active ? {
+																			backgroundColor: activeTheme.accentColor,
+																			color: activeAccentText
+																		} : void 0,
+																		className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${active ? "" : "bg-white/10 hover:bg-white/20"}`,
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: cat.icon }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: cat.label })]
+																	}, cat.id);
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																	type: "button",
+																	onClick: () => {
+																		setEmojiCategory("all");
+																		setEmojiAllLimit(140);
+																		setEmojiSearch("");
+																	},
+																	style: emojiCategory === "all" ? {
+																		backgroundColor: activeTheme.accentColor,
+																		color: activeAccentText
+																	} : void 0,
+																	className: `px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${emojiCategory === "all" ? "" : "bg-white/10 hover:bg-white/20"}`,
+																	children: [
+																		"✨ All (",
+																		ALL_EMOJIS.length,
+																		")"
+																	]
+																})
+															]
+														}),
+														activeSubPanel === "task_menu" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "relative z-10 flex-1 min-h-0 flex flex-col",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TalGolTaskMenuPanel, {
+																order: state.settings.taskMenuOrder,
+																onReorder: (nextOrder) => onUpdateState((prev) => ({
 																	...prev,
 																	settings: {
 																		...prev.settings,
-																		aiVoiceHub: {
-																			...hub,
-																			smartFormatting: !hub.smartFormatting
-																		}
+																		taskMenuOrder: nextOrder
 																	}
-																};
-															}),
-															onOpenAiVoiceHub: () => {
-																setActiveSubPanel("none");
-																setAiTypingMode("none");
-																onNavigateTab("desk_buddy");
+																})),
+																onSelectLayout: (cat) => {
+																	switchLayoutByCategory(cat);
+																	setActiveSubPanel("none");
+																},
+																onOpenSubPanel: (panel) => setActiveSubPanel(panel),
+																onNavigateTab: (tab) => onNavigateTab(tab),
+																onClose: () => setActiveSubPanel("none")
+															})
+														}) : activeSubPanel === "ai_studio" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: "relative z-10 flex-1 min-h-0 flex flex-col",
+															children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TalGolAiStudioPanel, {
+																currentText: text,
+																promptValue: aiPromptDraft,
+																onPromptChange: setAiPromptDraft,
+																chatValue: aiChatDraft,
+																onChatChange: setAiChatDraft,
+																autoRunAction: aiAutoRunAction,
+																onAutoRunHandled: () => setAiAutoRunAction(null),
+																onRequestKeyboardTyping: (target) => setAiTypingMode(target),
+																smartFormattingEnabled: Boolean(mergeAiVoiceHubConfig(state.settings.aiVoiceHub).smartFormatting),
+																onInsertText: (val) => {
+																	insertStringAtCursor(val);
+																	setActiveSubPanel("none");
+																	setAiTypingMode("none");
+																},
+																onReplaceText: (val) => {
+																	commitTextChange(val, val.length);
+																	setActiveSubPanel("none");
+																	setAiTypingMode("none");
+																},
+																onStartVoiceAi: () => {
+																	setActiveSubPanel("none");
+																	setAiTypingMode("none");
+																	startVoiceInput();
+																},
+																onOpenEmoji: () => {
+																	setAiTypingMode("none");
+																	setActiveSubPanel("emoji");
+																},
+																onToggleSmartFormatting: () => onUpdateState((prev) => {
+																	const hub = mergeAiVoiceHubConfig(prev.settings.aiVoiceHub);
+																	return {
+																		...prev,
+																		settings: {
+																			...prev.settings,
+																			aiVoiceHub: {
+																				...hub,
+																				smartFormatting: !hub.smartFormatting
+																			}
+																		}
+																	};
+																}),
+																onOpenAiVoiceHub: () => {
+																	setActiveSubPanel("none");
+																	setAiTypingMode("none");
+																	onNavigateTab("desk_buddy");
+																},
+																onClose: () => {
+																	setAiTypingMode("none");
+																	setActiveSubPanel("none");
+																}
+															})
+														}) : activeSubPanel === "clipboard" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "relative z-10 flex-1 min-h-0 flex overflow-hidden",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																className: "flex-1 min-w-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-2 space-y-2",
+																style: { WebkitOverflowScrolling: "touch" },
+																children: [
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+																		ref: clipFileInputRef,
+																		type: "file",
+																		accept: ".txt,text/plain",
+																		className: "hidden",
+																		onChange: async (e) => {
+																			const file = e.target.files?.[0];
+																			e.target.value = "";
+																			if (!file) return;
+																			try {
+																				const lines = (await file.text()).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+																				if (lines.length === 0) {
+																					showToast("ফাইলে কোনো টেক্সট পাওয়া যায়নি");
+																					return;
+																				}
+																				setClipboard((prev) => {
+																					const merged = [...lines, ...prev.filter((x) => !lines.includes(x))].slice(0, 30);
+																					persistClipboardList(merged);
+																					return merged;
+																				});
+																				setClipImportOpen(false);
+																				showToast(`Imported ${lines.length} clipboard items`);
+																			} catch {
+																				showToast("Import failed");
+																			}
+																		}
+																	}),
+																	clipImportOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		style: themedCardStyle,
+																		className: "p-2 space-y-1.5",
+																		children: [
+																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																				className: "text-[10px] font-bold opacity-85",
+																				children: "Import to Clipboard"
+																			}),
+																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+																				rows: 2,
+																				value: clipImportDraft,
+																				onChange: (e) => setClipImportDraft(e.target.value),
+																				placeholder: "নতুন লেখা লিখুন বা পেস্ট করুন...",
+																				className: "w-full rounded-lg bg-black/25 border border-white/15 px-2 py-1 text-[11px] focus:outline-none"
+																			}),
+																			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																				className: "flex flex-wrap gap-1",
+																				children: [
+																					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																						type: "button",
+																						onClick: () => {
+																							const clean = clipImportDraft.trim();
+																							if (!clean) return;
+																							pushClipboardItem(clean);
+																							setSelectedClipItem(clean);
+																							setClipImportDraft("");
+																							setClipImportOpen(false);
+																							showToast("Added to clipboard");
+																						},
+																						style: {
+																							backgroundColor: activeTheme.accentColor,
+																							color: activeAccentText
+																						},
+																						className: "px-2 py-1 rounded text-[10px] font-semibold",
+																						children: "Add"
+																					}),
+																					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																						type: "button",
+																						onClick: () => {
+																							if (navigator.clipboard?.readText) navigator.clipboard.readText().then((txt) => {
+																								if (txt.trim()) {
+																									pushClipboardItem(txt.trim());
+																									setSelectedClipItem(txt.trim());
+																									setClipImportOpen(false);
+																									showToast("Imported from system clipboard");
+																								}
+																							}).catch(() => showToast("Clipboard permission needed"));
+																						},
+																						className: "px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold",
+																						children: "System Paste"
+																					}),
+																					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																						type: "button",
+																						onClick: () => clipFileInputRef.current?.click(),
+																						className: "px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold",
+																						children: ".txt File"
+																					})
+																				]
+																			})
+																		]
+																	}),
+																	clipTextAfterInsert && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		style: themedCardStyle,
+																		className: "p-2 flex items-center gap-1.5",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "text-[10px] font-semibold whitespace-nowrap opacity-85",
+																			children: "Text after:"
+																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+																			type: "text",
+																			value: clipCustomAfterText,
+																			onChange: (e) => setClipCustomAfterText(e.target.value),
+																			placeholder: "e.g. । or -",
+																			className: "flex-1 min-w-0 rounded bg-black/25 border border-white/15 px-2 py-0.5 text-[11px] focus:outline-none"
+																		})]
+																	}),
+																	clipboard.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																		style: themedCardStyle,
+																		className: "px-3 py-5 text-center text-xs font-medium opacity-85",
+																		children: "ক্লিপবোর্ডে এখনো কোনো লেখা কপি করা হয়নি"
+																	}) : (() => {
+																		const activeClipSelection = selectedClipItem && clipboard.includes(selectedClipItem) ? selectedClipItem : clipboard[0] ?? null;
+																		return clipboard.map((clip, i) => {
+																			const isLocked = lockedClipboardItems.includes(clip);
+																			const isSelected = activeClipSelection === clip;
+																			return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																				style: {
+																					...themedCardStyle,
+																					boxShadow: isSelected ? `0 0 0 2px ${activeTheme.accentColor}` : themedCardStyle.boxShadow
+																				},
+																				className: "flex items-start gap-1.5 px-2.5 py-2 transition-transform",
+																				children: [
+																					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																						type: "button",
+																						onClick: () => setSelectedClipItem(clip),
+																						title: "Select clipboard item for Lock / Delete",
+																						className: `mt-0.5 w-4 h-4 rounded-full border shrink-0 flex items-center justify-center text-[9px] font-bold ${isSelected ? "border-transparent" : "border-current opacity-55 hover:opacity-90"}`,
+																						style: isSelected ? {
+																							backgroundColor: activeTheme.accentColor,
+																							color: activeAccentText
+																						} : void 0,
+																						children: isSelected ? "✓" : ""
+																					}),
+																					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																						type: "button",
+																						onClick: () => {
+																							setSelectedClipItem(clip);
+																							if (imeOnlyMode) getNativeImeConnection()?.copyToSystemClipboard?.(clip);
+																							const suffix = (clipCommaAfterInsert ? ", " : "") + (clipSpaceAfterInsert ? " " : "") + (clipTextAfterInsert ? clipCustomAfterText : "") + (clipEnterAfterInsert ? "\n" : "");
+																							insertStringAtCursor(clip + suffix);
+																							if (clipDeleteAfterInsert && !isLocked) removeClipboardItem(clip);
+																						},
+																						className: "flex-1 min-w-0 text-left text-xs font-medium leading-relaxed break-words whitespace-pre-wrap line-clamp-3",
+																						children: clip
+																					}),
+																					isLocked && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																						className: "shrink-0 mt-0.5 opacity-85",
+																						title: "Locked",
+																						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3 h-3" })
+																					})
+																				]
+																			}, `${i}-${clip.slice(0, 20)}`);
+																		});
+																	})()
+																]
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																className: "w-[98px] sm:w-[112px] shrink-0 border-l border-white/15 bg-black/30 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-1.5 flex flex-col gap-1.5",
+																style: { WebkitOverflowScrolling: "touch" },
+																children: (() => {
+																	const targetItem = selectedClipItem && clipboard.includes(selectedClipItem) ? selectedClipItem : clipboard[0] ?? null;
+																	const isTargetLocked = targetItem ? lockedClipboardItems.includes(targetItem) : false;
+																	const railBtnBase = "w-full px-1.5 py-1.5 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 text-left transition-all active:scale-95 shrink-0 border";
+																	const activeRailStyle = {
+																		backgroundColor: activeTheme.accentColor,
+																		color: activeAccentText,
+																		borderColor: activeTheme.accentColor
+																	};
+																	const idleRailClass = "bg-white/10 hover:bg-white/20 text-white border-white/10";
+																	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => {
+																				if (!targetItem) {
+																					showToast("No clipboard item selected");
+																					return;
+																				}
+																				toggleLockClipboardItem(targetItem);
+																			},
+																			style: isTargetLocked ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${isTargetLocked ? "" : idleRailClass}`,
+																			children: [isTargetLocked ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LockOpen, { className: "w-3 h-3 shrink-0" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: isTargetLocked ? "Unlock" : "Lock"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => {
+																				if (!targetItem) {
+																					showToast("No clipboard item selected");
+																					return;
+																				}
+																				removeClipboardItem(targetItem);
+																			},
+																			className: `${railBtnBase} ${idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3 h-3 shrink-0 text-rose-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Delete"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => deleteOneChar(false),
+																			className: `${railBtnBase} ${idleRailClass}`,
+																			title: "Backspace",
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Delete, { className: "w-3 h-3 shrink-0 text-amber-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Backspace"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipDeleteAfterInsert((v) => !v),
+																			style: clipDeleteAfterInsert ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipDeleteAfterInsert ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "leading-tight",
+																				children: "Delete after insert"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipEnterAfterInsert((v) => !v),
+																			style: clipEnterAfterInsert ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipEnterAfterInsert ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerDownLeft, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "leading-tight",
+																				children: "Enter after insert"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipSpaceAfterInsert((v) => !v),
+																			style: clipSpaceAfterInsert ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipSpaceAfterInsert ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "leading-tight",
+																				children: "Space after insert"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipCommaAfterInsert((v) => !v),
+																			style: clipCommaAfterInsert ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipCommaAfterInsert ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "w-3 text-center font-bold shrink-0",
+																				children: ","
+																			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "leading-tight",
+																				children: "Comma after insert"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipTextAfterInsert((v) => !v),
+																			style: clipTextAfterInsert ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipTextAfterInsert ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Type, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "leading-tight",
+																				children: "Text after insert"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => executeAction("Undo"),
+																			className: `${railBtnBase} ${idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Undo2, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Undo"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => executeAction("Redo"),
+																			className: `${railBtnBase} ${idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Redo2, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Redo"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setClipImportOpen((v) => !v),
+																			style: clipImportOpen ? activeRailStyle : void 0,
+																			className: `${railBtnBase} ${clipImportOpen ? "" : idleRailClass}`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Import"
+																			})]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: clearClipboardAll,
+																			className: `${railBtnBase} bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border-rose-400/30`,
+																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																				className: "truncate",
+																				children: "Clear"
+																			})]
+																		})
+																	] });
+																})()
+															})]
+														}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															onScroll: (e) => {
+																if (activeSubPanel === "emoji" && emojiCategory === "all") {
+																	const el = e.currentTarget;
+																	if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120 && emojiAllLimit < ALL_EMOJIS.length) setEmojiAllLimit((prev) => Math.min(ALL_EMOJIS.length, prev + 140));
+																}
 															},
-															onClose: () => {
-																setAiTypingMode("none");
-																setActiveSubPanel("none");
-															}
-														})
-													}) : activeSubPanel === "clipboard" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "relative z-10 flex-1 min-h-0 flex overflow-hidden",
-														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-															className: "flex-1 min-w-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-2 space-y-2",
+															className: "relative z-10 flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-2.5",
 															style: { WebkitOverflowScrolling: "touch" },
 															children: [
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-																	ref: clipFileInputRef,
-																	type: "file",
-																	accept: ".txt,text/plain",
-																	className: "hidden",
-																	onChange: async (e) => {
-																		const file = e.target.files?.[0];
-																		e.target.value = "";
-																		if (!file) return;
-																		try {
-																			const lines = (await file.text()).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-																			if (lines.length === 0) {
-																				showToast("ফাইলে কোনো টেক্সট পাওয়া যায়নি");
-																				return;
-																			}
-																			setClipboard((prev) => {
-																				const merged = [...lines, ...prev.filter((x) => !lines.includes(x))].slice(0, 30);
-																				persistClipboardList(merged);
-																				return merged;
-																			});
-																			setClipImportOpen(false);
-																			showToast(`Imported ${lines.length} clipboard items`);
-																		} catch {
-																			showToast("Import failed");
-																		}
-																	}
-																}),
-																clipImportOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																	style: themedCardStyle,
-																	className: "p-2 space-y-1.5",
+																activeSubPanel === "emoji" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "space-y-2 pb-1",
 																	children: [
-																		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																			className: "text-[10px] font-bold opacity-85",
-																			children: "Import to Clipboard"
-																		}),
-																		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-																			rows: 2,
-																			value: clipImportDraft,
-																			onChange: (e) => setClipImportDraft(e.target.value),
-																			placeholder: "নতুন লেখা লিখুন বা পেস্ট করুন...",
-																			className: "w-full rounded-lg bg-black/25 border border-white/15 px-2 py-1 text-[11px] focus:outline-none"
-																		}),
-																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																			className: "flex flex-wrap gap-1",
+																		emojiCategory === "all" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																			className: "flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/20 border border-white/10",
 																			children: [
-																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 opacity-65 shrink-0" }),
+																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+																					type: "text",
+																					value: emojiSearch,
+																					onChange: (e) => setEmojiSearch(e.target.value),
+																					placeholder: "ইমোজি খুঁজুন...",
+																					className: "w-full bg-transparent text-xs focus:outline-none placeholder:opacity-60"
+																				}),
+																				emojiSearch && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+																					type: "button",
+																					onClick: () => setEmojiSearch(""),
+																					className: "text-[10px] opacity-75 px-1",
+																					children: "✕"
+																				})
+																			]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																			className: "grid grid-cols-6 gap-2",
+																			children: displayedEmojis.map((em) => {
+																				const spriteUrl = getEmojiSpriteUrl(em, emojiFontPreset);
+																				const spriteKey = `${emojiFontPreset}:${em}`;
+																				const showSprite = spriteUrl && !failedEmojiSprites[spriteKey];
+																				return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 																					type: "button",
 																					onClick: () => {
-																						const clean = clipImportDraft.trim();
-																						if (!clean) return;
-																						pushClipboardItem(clean);
-																						setSelectedClipItem(clean);
-																						setClipImportDraft("");
-																						setClipImportOpen(false);
-																						showToast("Added to clipboard");
+																						insertStringAtCursor(em);
+																						setRecentEmojis((prev) => {
+																							const next = [em, ...prev.filter((x) => x !== em)].slice(0, 36);
+																							try {
+																								window.localStorage.setItem("talgol_recent_emojis_v1", JSON.stringify(next));
+																							} catch {}
+																							return next;
+																						});
 																					},
 																					style: {
-																						backgroundColor: activeTheme.accentColor,
-																						color: activeAccentText
+																						...themedCardStyle,
+																						fontFamily: resolvedEmojiFont,
+																						filter: emojiFontPreset === "noto_3d" ? "drop-shadow(0 2px 3px rgba(0,0,0,0.38)) saturate(1.14)" : void 0
 																					},
-																					className: "px-2 py-1 rounded text-[10px] font-semibold",
-																					children: "Add"
-																				}),
-																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																					type: "button",
-																					onClick: () => {
-																						if (navigator.clipboard?.readText) navigator.clipboard.readText().then((txt) => {
-																							if (txt.trim()) {
-																								pushClipboardItem(txt.trim());
-																								setSelectedClipItem(txt.trim());
-																								setClipImportOpen(false);
-																								showToast("Imported from system clipboard");
-																							}
-																						}).catch(() => showToast("Clipboard permission needed"));
-																					},
-																					className: "px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold",
-																					children: "System Paste"
-																				}),
-																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																					type: "button",
-																					onClick: () => clipFileInputRef.current?.click(),
-																					className: "px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold",
-																					children: ".txt File"
-																				})
+																					className: "h-12 flex items-center justify-center text-[28px] leading-none hover:brightness-105 active:scale-95 transition-transform select-none",
+																					children: showSprite ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+																						src: spriteUrl,
+																						alt: em,
+																						loading: "lazy",
+																						className: "w-8 h-8 object-contain pointer-events-none",
+																						onError: () => setFailedEmojiSprites((prev) => ({
+																							...prev,
+																							[spriteKey]: true
+																						}))
+																					}) : em
+																				}, em);
+																			})
+																		}),
+																		emojiCategory === "all" && !emojiSearch && emojiAllLimit < ALL_EMOJIS.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			onClick: () => setEmojiAllLimit((prev) => Math.min(ALL_EMOJIS.length, prev + 200)),
+																			style: specialBtnStyle,
+																			className: "w-full py-2 text-xs font-semibold",
+																			children: [
+																				"আরও ইমোজি দেখুন (",
+																				ALL_EMOJIS.length - emojiAllLimit,
+																				"+)"
 																			]
 																		})
 																	]
 																}),
-																clipTextAfterInsert && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																	style: themedCardStyle,
-																	className: "p-2 flex items-center gap-1.5",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "text-[10px] font-semibold whitespace-nowrap opacity-85",
-																		children: "Text after:"
-																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-																		type: "text",
-																		value: clipCustomAfterText,
-																		onChange: (e) => setClipCustomAfterText(e.target.value),
-																		placeholder: "e.g. । or -",
-																		className: "flex-1 min-w-0 rounded bg-black/25 border border-white/15 px-2 py-0.5 text-[11px] focus:outline-none"
+																activeSubPanel === "shortcuts" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																	className: "space-y-2 pb-1",
+																	children: state.textShortcuts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																		style: themedCardStyle,
+																		className: "px-3 py-5 text-center text-xs font-medium opacity-85",
+																		children: "কোনো শর্টকাট যুক্ত করা নেই"
+																	}) : state.textShortcuts.map((sc) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																		type: "button",
+																		onClick: () => {
+																			insertStringAtCursor(sc.expansion + " ");
+																			setActiveSubPanel("none");
+																		},
+																		style: themedCardStyle,
+																		className: "w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2.5 hover:brightness-105 active:scale-[0.99] transition-transform",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "font-mono-tabular px-2 py-0.5 text-[11px] font-bold shrink-0",
+																			style: {
+																				backgroundColor: activeTheme.accentColor,
+																				color: activeAccentText,
+																				borderRadius: `${Math.max(4, Math.min(8, panelRadius - 2))}px`
+																			},
+																			children: sc.trigger
+																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "truncate font-medium",
+																			children: sc.expansion
+																		})]
+																	}, sc.id))
+																}),
+																activeSubPanel === "layout_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "space-y-1.5 pb-1",
+																	children: [layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																		className: "text-[10px] opacity-80 px-0.5 flex items-center justify-between font-semibold",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ড্র্যাগ করে লেআউট সাজান" }), draggedLayoutId && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																			className: "font-bold opacity-100",
+																			children: "সরিয়ে ছেড়ে দিন…"
+																		})]
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																		"data-testid": "layout-picker-grid",
+																		className: "grid grid-cols-2 gap-2 select-none",
+																		children: state.layouts.map((lay) => {
+																			const isCurrent = lay.id === activeLayout.id;
+																			const isDragging = draggedLayoutId === lay.id;
+																			const isDragTarget = layoutPickerReorderMode && dragOverLayoutId === lay.id && draggedLayoutId !== lay.id;
+																			const indicatorColor = state.settings.showLayoutIndicator !== false && isBengaliIndicatorLayout(lay) ? resolveLayoutIndicatorColor(lay, state.settings.layoutIndicatorColors, state.layouts) : null;
+																			return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																				type: "button",
+																				"data-layout-picker-id": lay.id,
+																				"data-testid": `layout-picker-item-${lay.id}`,
+																				onPointerDown: (e) => {
+																					if (!layoutPickerReorderMode) return;
+																					if (e.button !== 0 && e.pointerType === "mouse") return;
+																					layoutDragMovedRef.current = false;
+																					layoutDragStartRef.current = {
+																						id: lay.id,
+																						x: e.clientX,
+																						y: e.clientY
+																					};
+																					setDraggedLayoutId(lay.id);
+																					setDragOverLayoutId(lay.id);
+																					try {
+																						e.currentTarget.setPointerCapture(e.pointerId);
+																					} catch {}
+																				},
+																				onPointerMove: (e) => {
+																					if (!layoutPickerReorderMode) return;
+																					const start = layoutDragStartRef.current;
+																					if (!start || start.id !== lay.id) return;
+																					if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) layoutDragMovedRef.current = true;
+																					if (!layoutDragMovedRef.current) return;
+																					const targetId = (document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-layout-picker-id]"))?.dataset.layoutPickerId ?? null;
+																					if (targetId && targetId !== dragOverLayoutId) setDragOverLayoutId(targetId);
+																				},
+																				onPointerUp: (e) => {
+																					if (!layoutPickerReorderMode) return;
+																					const start = layoutDragStartRef.current;
+																					const moved = layoutDragMovedRef.current;
+																					let dropId = dragOverLayoutId;
+																					if (start && moved) {
+																						const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-layout-picker-id]");
+																						if (targetEl?.dataset.layoutPickerId) dropId = targetEl.dataset.layoutPickerId;
+																						if (dropId && dropId !== start.id) onUpdateState((prev) => ({
+																							...prev,
+																							layouts: reorderLayoutsByIds(prev.layouts, start.id, dropId)
+																						}));
+																					}
+																					try {
+																						if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+																					} catch {}
+																					layoutDragStartRef.current = null;
+																					setDraggedLayoutId(null);
+																					setDragOverLayoutId(null);
+																				},
+																				onPointerCancel: () => {
+																					layoutDragStartRef.current = null;
+																					layoutDragMovedRef.current = false;
+																					setDraggedLayoutId(null);
+																					setDragOverLayoutId(null);
+																				},
+																				onClick: () => {
+																					if (layoutPickerReorderMode || layoutDragMovedRef.current) {
+																						layoutDragMovedRef.current = false;
+																						return;
+																					}
+																					if (isMainLanguageLayout(lay)) {
+																						lastLanguageLayoutIdRef.current = lay.id;
+																						saveLastLanguageLayoutId(lay.id);
+																					}
+																					setCurrentLayoutId(lay.id);
+																					onChangeActivePreviewLayout?.(lay.id);
+																					setActiveSubPanel("none");
+																				},
+																				style: isCurrent ? {
+																					backgroundColor: activeTheme.accentColor,
+																					color: activeAccentText,
+																					borderRadius: `${panelRadius}px`,
+																					border: `1.5px solid ${activeTheme.accentColor}`,
+																					boxShadow: cardShadow
+																				} : themedCardStyle,
+																				className: `relative px-2.5 py-2.5 text-left text-xs font-semibold hover:brightness-105 transition-all ${layoutPickerReorderMode ? "touch-none cursor-grab active:cursor-grabbing ring-1 ring-indigo-500/40" : "active:scale-[0.98]"} ${isDragging ? "opacity-65 scale-[0.97]" : ""} ${isDragTarget ? "ring-2 ring-emerald-400 scale-[1.02]" : ""}`,
+																				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																					className: "flex items-center justify-between gap-1",
+																					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																						className: "flex items-center gap-1 min-w-0",
+																						children: [
+																							layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripVertical, { className: "w-3.5 h-3.5 shrink-0 opacity-70" }),
+																							indicatorColor && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																								className: "w-2 h-2 rounded-full shrink-0 ring-1 ring-white/80",
+																								style: { backgroundColor: indicatorColor }
+																							}),
+																							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																								className: "truncate",
+																								children: lay.name
+																							})
+																						]
+																					}), isCurrent && !layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 shrink-0" })]
+																				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																					className: `text-[10px] opacity-75 capitalize mt-0.5 ${layoutPickerReorderMode ? "pl-4" : ""}`,
+																					children: [lay.category, lay.languageTag ? ` · ${lay.languageTag.toUpperCase()}` : ""]
+																				})]
+																			}, lay.id);
+																		})
 																	})]
 																}),
-																clipboard.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	style: themedCardStyle,
-																	className: "px-3 py-5 text-center text-xs font-medium opacity-85",
-																	children: "ক্লিপবোর্ডে এখনো কোনো লেখা কপি করা হয়নি"
-																}) : (() => {
-																	const activeClipSelection = selectedClipItem && clipboard.includes(selectedClipItem) ? selectedClipItem : clipboard[0] ?? null;
-																	return clipboard.map((clip, i) => {
-																		const isLocked = lockedClipboardItems.includes(clip);
-																		const isSelected = activeClipSelection === clip;
-																		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																			style: {
-																				...themedCardStyle,
-																				boxShadow: isSelected ? `0 0 0 2px ${activeTheme.accentColor}` : themedCardStyle.boxShadow
-																			},
-																			className: "flex items-start gap-1.5 px-2.5 py-2 transition-transform",
-																			children: [
-																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																					type: "button",
-																					onClick: () => setSelectedClipItem(clip),
-																					title: "Select clipboard item for Lock / Delete",
-																					className: `mt-0.5 w-4 h-4 rounded-full border shrink-0 flex items-center justify-center text-[9px] font-bold ${isSelected ? "border-transparent" : "border-current opacity-55 hover:opacity-90"}`,
-																					style: isSelected ? {
-																						backgroundColor: activeTheme.accentColor,
-																						color: activeAccentText
-																					} : void 0,
-																					children: isSelected ? "✓" : ""
-																				}),
-																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																					type: "button",
-																					onClick: () => {
-																						setSelectedClipItem(clip);
-																						if (imeOnlyMode) getNativeImeConnection()?.copyToSystemClipboard?.(clip);
-																						const suffix = (clipCommaAfterInsert ? ", " : "") + (clipSpaceAfterInsert ? " " : "") + (clipTextAfterInsert ? clipCustomAfterText : "") + (clipEnterAfterInsert ? "\n" : "");
-																						insertStringAtCursor(clip + suffix);
-																						if (clipDeleteAfterInsert && !isLocked) removeClipboardItem(clip);
-																					},
-																					className: "flex-1 min-w-0 text-left text-xs font-medium leading-relaxed break-words whitespace-pre-wrap line-clamp-3",
-																					children: clip
-																				}),
-																				isLocked && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																					className: "shrink-0 mt-0.5 opacity-85",
-																					title: "Locked",
-																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3 h-3" })
-																				})
-																			]
-																		}, `${i}-${clip.slice(0, 20)}`);
-																	});
-																})()
-															]
-														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-															className: "w-[98px] sm:w-[112px] shrink-0 border-l border-white/15 bg-black/30 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-1.5 flex flex-col gap-1.5",
-															style: { WebkitOverflowScrolling: "touch" },
-															children: (() => {
-																const targetItem = selectedClipItem && clipboard.includes(selectedClipItem) ? selectedClipItem : clipboard[0] ?? null;
-																const isTargetLocked = targetItem ? lockedClipboardItems.includes(targetItem) : false;
-																const railBtnBase = "w-full px-1.5 py-1.5 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 text-left transition-all active:scale-95 shrink-0 border";
-																const activeRailStyle = {
-																	backgroundColor: activeTheme.accentColor,
-																	color: activeAccentText,
-																	borderColor: activeTheme.accentColor
-																};
-																const idleRailClass = "bg-white/10 hover:bg-white/20 text-white border-white/10";
-																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => {
-																			if (!targetItem) {
-																				showToast("No clipboard item selected");
-																				return;
-																			}
-																			toggleLockClipboardItem(targetItem);
-																		},
-																		style: isTargetLocked ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${isTargetLocked ? "" : idleRailClass}`,
-																		children: [isTargetLocked ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(LockOpen, { className: "w-3 h-3 shrink-0" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: isTargetLocked ? "Unlock" : "Lock"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => {
-																			if (!targetItem) {
-																				showToast("No clipboard item selected");
-																				return;
-																			}
-																			removeClipboardItem(targetItem);
-																		},
-																		className: `${railBtnBase} ${idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-3 h-3 shrink-0 text-rose-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Delete"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => deleteOneChar(false),
-																		className: `${railBtnBase} ${idleRailClass}`,
-																		title: "Backspace",
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Delete, { className: "w-3 h-3 shrink-0 text-amber-300" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Backspace"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipDeleteAfterInsert((v) => !v),
-																		style: clipDeleteAfterInsert ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipDeleteAfterInsert ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Eraser, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "leading-tight",
-																			children: "Delete after insert"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipEnterAfterInsert((v) => !v),
-																		style: clipEnterAfterInsert ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipEnterAfterInsert ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CornerDownLeft, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "leading-tight",
-																			children: "Enter after insert"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipSpaceAfterInsert((v) => !v),
-																		style: clipSpaceAfterInsert ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipSpaceAfterInsert ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "leading-tight",
-																			children: "Space after insert"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipCommaAfterInsert((v) => !v),
-																		style: clipCommaAfterInsert ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipCommaAfterInsert ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "w-3 text-center font-bold shrink-0",
-																			children: ","
-																		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "leading-tight",
-																			children: "Comma after insert"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipTextAfterInsert((v) => !v),
-																		style: clipTextAfterInsert ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipTextAfterInsert ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Type, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "leading-tight",
-																			children: "Text after insert"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => executeAction("Undo"),
-																		className: `${railBtnBase} ${idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Undo2, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Undo"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => executeAction("Redo"),
-																		className: `${railBtnBase} ${idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Redo2, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Redo"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setClipImportOpen((v) => !v),
-																		style: clipImportOpen ? activeRailStyle : void 0,
-																		className: `${railBtnBase} ${clipImportOpen ? "" : idleRailClass}`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Upload, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Import"
-																		})]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: clearClipboardAll,
-																		className: `${railBtnBase} bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border-rose-400/30`,
-																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCcw, { className: "w-3 h-3 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																			className: "truncate",
-																			children: "Clear"
-																		})]
-																	})
-																] });
-															})()
-														})]
-													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														onScroll: (e) => {
-															if (activeSubPanel === "emoji" && emojiCategory === "all") {
-																const el = e.currentTarget;
-																if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120 && emojiAllLimit < ALL_EMOJIS.length) setEmojiAllLimit((prev) => Math.min(ALL_EMOJIS.length, prev + 140));
-															}
-														},
-														className: "relative z-10 flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-2.5",
-														style: { WebkitOverflowScrolling: "touch" },
-														children: [
-															activeSubPanel === "emoji" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "space-y-2 pb-1",
-																children: [
-																	emojiCategory === "all" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																		className: "flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/20 border border-white/10",
-																		children: [
-																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Search, { className: "w-3.5 h-3.5 opacity-65 shrink-0" }),
-																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-																				type: "text",
-																				value: emojiSearch,
-																				onChange: (e) => setEmojiSearch(e.target.value),
-																				placeholder: "ইমোজি খুঁজুন...",
-																				className: "w-full bg-transparent text-xs focus:outline-none placeholder:opacity-60"
-																			}),
-																			emojiSearch && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																				type: "button",
-																				onClick: () => setEmojiSearch(""),
-																				className: "text-[10px] opacity-75 px-1",
-																				children: "✕"
-																			})
-																		]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																		className: "grid grid-cols-6 gap-2",
-																		children: displayedEmojis.map((em) => {
-																			const spriteUrl = getEmojiSpriteUrl(em, emojiFontPreset);
-																			const spriteKey = `${emojiFontPreset}:${em}`;
-																			const showSprite = spriteUrl && !failedEmojiSprites[spriteKey];
-																			return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-																				type: "button",
-																				onClick: () => {
-																					insertStringAtCursor(em);
-																					setRecentEmojis((prev) => {
-																						const next = [em, ...prev.filter((x) => x !== em)].slice(0, 36);
-																						try {
-																							window.localStorage.setItem("talgol_recent_emojis_v1", JSON.stringify(next));
-																						} catch {}
-																						return next;
-																					});
-																				},
-																				style: {
-																					...themedCardStyle,
-																					fontFamily: resolvedEmojiFont,
-																					filter: emojiFontPreset === "noto_3d" ? "drop-shadow(0 2px 3px rgba(0,0,0,0.38)) saturate(1.14)" : void 0
-																				},
-																				className: "h-12 flex items-center justify-center text-[28px] leading-none hover:brightness-105 active:scale-95 transition-transform select-none",
-																				children: showSprite ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-																					src: spriteUrl,
-																					alt: em,
-																					loading: "lazy",
-																					className: "w-8 h-8 object-contain pointer-events-none",
-																					onError: () => setFailedEmojiSprites((prev) => ({
-																						...prev,
-																						[spriteKey]: true
-																					}))
-																				}) : em
-																			}, em);
-																		})
-																	}),
-																	emojiCategory === "all" && !emojiSearch && emojiAllLimit < ALL_EMOJIS.length && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		onClick: () => setEmojiAllLimit((prev) => Math.min(ALL_EMOJIS.length, prev + 200)),
-																		style: specialBtnStyle,
-																		className: "w-full py-2 text-xs font-semibold",
-																		children: [
-																			"আরও ইমোজি দেখুন (",
-																			ALL_EMOJIS.length - emojiAllLimit,
-																			"+)"
-																		]
-																	})
-																]
-															}),
-															activeSubPanel === "shortcuts" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																className: "space-y-2 pb-1",
-																children: state.textShortcuts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	style: themedCardStyle,
-																	className: "px-3 py-5 text-center text-xs font-medium opacity-85",
-																	children: "কোনো শর্টকাট যুক্ত করা নেই"
-																}) : state.textShortcuts.map((sc) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																	type: "button",
-																	onClick: () => {
-																		insertStringAtCursor(sc.expansion + " ");
-																		setActiveSubPanel("none");
-																	},
-																	style: themedCardStyle,
-																	className: "w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2.5 hover:brightness-105 active:scale-[0.99] transition-transform",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "font-mono-tabular px-2 py-0.5 text-[11px] font-bold shrink-0",
+																activeSubPanel === "ime_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "space-y-2 text-xs pb-1",
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 																		style: {
 																			backgroundColor: activeTheme.accentColor,
 																			color: activeAccentText,
-																			borderRadius: `${Math.max(4, Math.min(8, panelRadius - 2))}px`
+																			borderRadius: `${panelRadius}px`,
+																			boxShadow: cardShadow
 																		},
-																		children: sc.trigger
-																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "truncate font-medium",
-																		children: sc.expansion
+																		className: "px-3 py-2.5 font-semibold flex items-center justify-between",
+																		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "TalGol Keyboard" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Active" })]
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																		style: themedCardStyle,
+																		className: "px-3 py-2.5 font-medium opacity-85",
+																		children: "System Default Keyboard"
 																	})]
-																}, sc.id))
-															}),
-															activeSubPanel === "layout_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "space-y-1.5 pb-1",
-																children: [layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																	className: "text-[10px] opacity-80 px-0.5 flex items-center justify-between font-semibold",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ড্র্যাগ করে লেআউট সাজান" }), draggedLayoutId && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																		className: "font-bold opacity-100",
-																		children: "সরিয়ে ছেড়ে দিন…"
-																	})]
-																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	"data-testid": "layout-picker-grid",
-																	className: "grid grid-cols-2 gap-2 select-none",
-																	children: state.layouts.map((lay) => {
-																		const isCurrent = lay.id === activeLayout.id;
-																		const isDragging = draggedLayoutId === lay.id;
-																		const isDragTarget = layoutPickerReorderMode && dragOverLayoutId === lay.id && draggedLayoutId !== lay.id;
-																		const indicatorColor = state.settings.showLayoutIndicator !== false && isBengaliIndicatorLayout(lay) ? resolveLayoutIndicatorColor(lay, state.settings.layoutIndicatorColors, state.layouts) : null;
-																		return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																			type: "button",
-																			"data-layout-picker-id": lay.id,
-																			"data-testid": `layout-picker-item-${lay.id}`,
-																			onPointerDown: (e) => {
-																				if (!layoutPickerReorderMode) return;
-																				if (e.button !== 0 && e.pointerType === "mouse") return;
-																				layoutDragMovedRef.current = false;
-																				layoutDragStartRef.current = {
-																					id: lay.id,
-																					x: e.clientX,
-																					y: e.clientY
-																				};
-																				setDraggedLayoutId(lay.id);
-																				setDragOverLayoutId(lay.id);
-																				try {
-																					e.currentTarget.setPointerCapture(e.pointerId);
-																				} catch {}
-																			},
-																			onPointerMove: (e) => {
-																				if (!layoutPickerReorderMode) return;
-																				const start = layoutDragStartRef.current;
-																				if (!start || start.id !== lay.id) return;
-																				if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) layoutDragMovedRef.current = true;
-																				if (!layoutDragMovedRef.current) return;
-																				const targetId = (document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-layout-picker-id]"))?.dataset.layoutPickerId ?? null;
-																				if (targetId && targetId !== dragOverLayoutId) setDragOverLayoutId(targetId);
-																			},
-																			onPointerUp: (e) => {
-																				if (!layoutPickerReorderMode) return;
-																				const start = layoutDragStartRef.current;
-																				const moved = layoutDragMovedRef.current;
-																				let dropId = dragOverLayoutId;
-																				if (start && moved) {
-																					const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-layout-picker-id]");
-																					if (targetEl?.dataset.layoutPickerId) dropId = targetEl.dataset.layoutPickerId;
-																					if (dropId && dropId !== start.id) onUpdateState((prev) => ({
-																						...prev,
-																						layouts: reorderLayoutsByIds(prev.layouts, start.id, dropId)
-																					}));
-																				}
-																				try {
-																					if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-																				} catch {}
-																				layoutDragStartRef.current = null;
-																				setDraggedLayoutId(null);
-																				setDragOverLayoutId(null);
-																			},
-																			onPointerCancel: () => {
-																				layoutDragStartRef.current = null;
-																				layoutDragMovedRef.current = false;
-																				setDraggedLayoutId(null);
-																				setDragOverLayoutId(null);
-																			},
-																			onClick: () => {
-																				if (layoutPickerReorderMode || layoutDragMovedRef.current) {
-																					layoutDragMovedRef.current = false;
-																					return;
-																				}
-																				if (isMainLanguageLayout(lay)) {
-																					lastLanguageLayoutIdRef.current = lay.id;
-																					saveLastLanguageLayoutId(lay.id);
-																				}
-																				setCurrentLayoutId(lay.id);
-																				onChangeActivePreviewLayout?.(lay.id);
-																				setActiveSubPanel("none");
-																			},
-																			style: isCurrent ? {
-																				backgroundColor: activeTheme.accentColor,
-																				color: activeAccentText,
-																				borderRadius: `${panelRadius}px`,
-																				border: `1.5px solid ${activeTheme.accentColor}`,
-																				boxShadow: cardShadow
-																			} : themedCardStyle,
-																			className: `relative px-2.5 py-2.5 text-left text-xs font-semibold hover:brightness-105 transition-all ${layoutPickerReorderMode ? "touch-none cursor-grab active:cursor-grabbing ring-1 ring-indigo-500/40" : "active:scale-[0.98]"} ${isDragging ? "opacity-65 scale-[0.97]" : ""} ${isDragTarget ? "ring-2 ring-emerald-400 scale-[1.02]" : ""}`,
-																			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																				className: "flex items-center justify-between gap-1",
-																				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																					className: "flex items-center gap-1 min-w-0",
-																					children: [
-																						layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripVertical, { className: "w-3.5 h-3.5 shrink-0 opacity-70" }),
-																						indicatorColor && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																							className: "w-2 h-2 rounded-full shrink-0 ring-1 ring-white/80",
-																							style: { backgroundColor: indicatorColor }
-																						}),
-																						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																							className: "truncate",
-																							children: lay.name
-																						})
-																					]
-																				}), isCurrent && !layoutPickerReorderMode && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 shrink-0" })]
-																			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																				className: `text-[10px] opacity-75 capitalize mt-0.5 ${layoutPickerReorderMode ? "pl-4" : ""}`,
-																				children: [lay.category, lay.languageTag ? ` · ${lay.languageTag.toUpperCase()}` : ""]
-																			})]
-																		}, lay.id);
-																	})
-																})]
-															}),
-															activeSubPanel === "ime_picker" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "space-y-2 text-xs pb-1",
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																})
+															]
+														})
+													]
+												});
+											})(),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												ref: matrixRef,
+												onPointerDown: () => setIsPointerDownMatrix(true),
+												onPointerUp: () => {
+													setIsPointerDownMatrix(false);
+													window.setTimeout(() => setTrailPoints([]), 240);
+												},
+												onPointerLeave: () => {
+													setIsPointerDownMatrix(false);
+													setTrailPoints([]);
+												},
+												onPointerMove: handleMatrixPointerMove,
+												className: `relative z-10 flex flex-col ${layoutAnimActive && layoutChangeTransition !== "none" ? `animate-talgol-layout-${layoutChangeTransition}` : ""}`,
+												style: {
+													marginTop: state.settings.showSuggestionBar ? `${effectiveSize.topRowSuggestionGapPx ?? 0}px` : void 0,
+													paddingLeft: `${effectiveSize.borderKeyGapLeftPx ?? 6}px`,
+													paddingRight: `${effectiveSize.borderKeyGapRightPx ?? 6}px`,
+													paddingTop: `${effectiveSize.borderKeyGapTopPx ?? 6}px`,
+													paddingBottom: `${activeTheme.themeVariant === "nature_dewdrop_crystal" ? Math.max(20, effectiveSize.borderKeyGapBottomPx ?? 6) : effectiveSize.borderKeyGapBottomPx ?? 6}px`,
+													perspective: state.effect.effect3d && state.effect.effect3d !== "none" ? `${state.effect.perspective3dPx ?? 750}px` : void 0,
+													transform: state.effect.effect3d === "tilt_perspective" ? "rotateX(10deg)" : state.effect.effect3d === "tilted_stadium_3d" ? "rotateX(13deg)" : void 0,
+													transformStyle: "preserve-3d",
+													"--talgol-tr-duration": `${transitionDurationMs}ms`,
+													"--talgol-kb-show-dur": `${transitionDurationMs}ms`,
+													"--talgol-slide-x": `${layoutSlideDir * 16}px`
+												},
+												children: [
+													melodyPulse && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														"data-testid": "spacebar-melody-pulse",
+														className: "pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600/95 via-fuchsia-600/95 to-indigo-600/95 px-3 py-1 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/40 animate-bounce",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															"aria-hidden": "true",
+															children: "♪"
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+															melodyPulse.count,
+															" ",
+															melodyPulse.count === 1 ? "note" : "notes"
+														] })]
+													}, melodyPulse.nonce),
+													activeHopRun && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyHopTrailOverlay, {
+														run: activeHopRun,
+														testId: "key-hop-trail-overlay"
+													}),
+													activePondJump && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyHopTrailOverlay, {
+														run: activePondJump,
+														testId: "spacebar-pond-jump-overlay"
+													}),
+													activeScene && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardSceneOverlay, {
+														scene: activeScene,
+														testId: "keyboard-scene-overlay"
+													}),
+													effectiveFxTiming.pressEffectEnabled && pressWaveOrigin && (() => {
+														const waveFx = pressWaveOrigin.effect;
+														const fxColor = state.effect.effectUseCustomColor && state.effect.effectCustomColor ? state.effect.effectCustomColor : activeTheme.accentColor;
+														const fxSize = Math.max(.6, Math.min(1.8, effectiveFxTiming.effectSize));
+														const fxGlow01 = Math.max(.1, Math.min(1, effectiveFxTiming.effectGlowIntensity / 100));
+														return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "absolute inset-0 pointer-events-none overflow-hidden z-20",
+															"aria-hidden": "true",
+															children: [
+																(waveFx === "color_wave" || waveFx === "aurora_prism" || waveFx === "wave_press" || waveFx === "rainbow_ripple" || waveFx === "rainbow_trail" || waveFx === "liquid_splash") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: waveFx === "wave_press" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+																	viewBox: "0 0 360 80",
+																	preserveAspectRatio: "none",
+																	className: "absolute inset-x-0 h-16 -translate-y-1/2 animate-talgol-fx-wave-glide",
 																	style: {
-																		backgroundColor: activeTheme.accentColor,
-																		color: activeAccentText,
-																		borderRadius: `${panelRadius}px`,
-																		boxShadow: cardShadow
+																		top: `${pressWaveOrigin.yPct}%`,
+																		opacity: fxGlow01
 																	},
-																	className: "px-3 py-2.5 font-semibold flex items-center justify-between",
-																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "TalGol Keyboard" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Active" })]
-																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																	style: themedCardStyle,
-																	className: "px-3 py-2.5 font-medium opacity-85",
-																	children: "System Default Keyboard"
-																})]
+																	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+																		d: "M0,40 Q45,10 90,40 T180,40 T270,40 T360,40",
+																		fill: "none",
+																		stroke: "#0EA5E9",
+																		strokeWidth: "4",
+																		strokeLinecap: "round"
+																	}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
+																		d: "M0,48 Q45,18 90,48 T180,48 T270,48 T360,48",
+																		fill: "none",
+																		stroke: "#38BDF8",
+																		strokeWidth: "2",
+																		opacity: "0.7"
+																	})]
+																}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "absolute w-44 h-44 rounded-full animate-talgol-color-wave",
+																	style: {
+																		left: `${pressWaveOrigin.xPct}%`,
+																		top: `${pressWaveOrigin.yPct}%`,
+																		transform: `translate(-50%, -50%) scale(${fxSize})`,
+																		opacity: fxGlow01,
+																		background: waveFx === "rainbow_ripple" || waveFx === "rainbow_trail" ? "conic-gradient(from 0deg, rgba(244,63,94,0.45), rgba(245,158,11,0.45), rgba(16,185,129,0.45), rgba(56,189,248,0.45), rgba(168,85,247,0.45), rgba(244,63,94,0.45))" : waveFx === "aurora_prism" ? "radial-gradient(circle, rgba(34,211,238,0.52) 0%, rgba(168,85,247,0.34) 42%, rgba(236,72,153,0.18) 68%, transparent 80%)" : `radial-gradient(circle, ${fxColor}88 0%, rgba(124,58,237,0.34) 45%, rgba(56,189,248,0.16) 72%, transparent 82%)`
+																	}
+																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "absolute w-28 h-28 rounded-full border-2 animate-talgol-color-wave",
+																	style: {
+																		left: `${pressWaveOrigin.xPct}%`,
+																		top: `${pressWaveOrigin.yPct}%`,
+																		borderColor: waveFx === "rainbow_ripple" ? "#EC4899" : fxColor,
+																		opacity: fxGlow01
+																	}
+																})] }) }),
+																(waveFx === "circuit_pulse" || waveFx === "electric_shock" || waveFx === "laser_flash") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "absolute inset-x-0 h-[2.5px] animate-talgol-circuit-x",
+																		style: {
+																			top: `${pressWaveOrigin.yPct}%`,
+																			background: waveFx === "laser_flash" ? "linear-gradient(90deg, transparent, #F43F5E, #FFFFFF, #F43F5E, transparent)" : waveFx === "electric_shock" ? "linear-gradient(90deg, transparent, #38BDF8, #E0F2FE, #A855F7, transparent)" : "linear-gradient(90deg, transparent, #22C55E, #86EFAC, #22C55E, transparent)",
+																			boxShadow: `0 0 ${Math.round(12 * fxGlow01)}px ${fxColor}`
+																		}
+																	}),
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "absolute inset-y-0 w-[2.5px] animate-talgol-circuit-y",
+																		style: {
+																			left: `${pressWaveOrigin.xPct}%`,
+																			background: waveFx === "laser_flash" ? "linear-gradient(180deg, transparent, #22D3EE, #FFFFFF, #22D3EE, transparent)" : waveFx === "electric_shock" ? "linear-gradient(180deg, transparent, #38BDF8, #E0F2FE, #A855F7, transparent)" : "linear-gradient(180deg, transparent, #22C55E, #86EFAC, #22C55E, transparent)",
+																			boxShadow: `0 0 ${Math.round(12 * fxGlow01)}px ${fxColor}`
+																		}
+																	}),
+																	/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																		className: "absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full animate-talgol-shockwave",
+																		style: {
+																			left: `${pressWaveOrigin.xPct}%`,
+																			top: `${pressWaveOrigin.yPct}%`,
+																			backgroundColor: waveFx === "laser_flash" ? "#FFFFFF" : fxColor,
+																			boxShadow: `0 0 ${Math.round(14 * fxGlow01)}px ${fxColor}`
+																		}
+																	})
+																] }),
+																waveFx === "matrix_flash" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																	className: "absolute inset-x-0 h-14 animate-talgol-matrix-sweep",
+																	style: { background: "linear-gradient(180deg, transparent, rgba(16,185,129,0.28), transparent)" }
+																})
+															]
+														}, pressWaveOrigin.id);
+													})(),
+													state.effect.swipeTrailEnabled && trailPoints.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+														className: "absolute inset-0 w-full h-full pointer-events-none z-20",
+														children: state.effect.swipeTrailStyle === "spark_dots" ? trailPoints.map((pt, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+															cx: pt.x,
+															cy: pt.y,
+															r: 2 + idx / trailPoints.length * 3,
+															fill: state.effect.swipeTrailColor,
+															opacity: (idx + 1) / trailPoints.length
+														}, idx)) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polyline", {
+															fill: "none",
+															stroke: state.effect.swipeTrailColor,
+															strokeWidth: state.effect.swipeTrailStyle === "ribbon" ? 6 : 3,
+															strokeLinecap: "round",
+															strokeLinejoin: "round",
+															opacity: .75,
+															points: trailPoints.map((p) => `${p.x},${p.y}`).join(" ")
+														})
+													}),
+													renderedRows.map((row, rIdx) => {
+														const isScrollableEditRow = row.id === "__extra_edit_row__" && row.keys.length > 7;
+														const isExtraEditRow = row.id === "__extra_edit_row__";
+														const hGap = row.horizontalGap ?? activeTheme.keyStyle.horizontalGapOverride ?? effectiveSize.horizontalGapPx;
+														const vGap = row.verticalGap ?? activeTheme.keyStyle.verticalGapOverride ?? effectiveSize.verticalGapPx;
+														return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+															className: `talgol-matrix-row ${isScrollableEditRow ? "flex items-center justify-start overflow-x-auto no-scrollbar" : "flex items-center justify-center"}`,
+															style: {
+																width: row.widthPercent && row.widthPercent < 100 ? `${row.widthPercent}%` : "100%",
+																marginInline: "auto",
+																gap: `${hGap}px`,
+																marginBottom: rIdx < renderedRows.length - 1 ? `${vGap}px` : 0,
+																animationDelay: layoutAnimActive && layoutChangeTransition === "cascade_wave" ? `${rIdx * 28}ms` : void 0
+															},
+															children: row.keys.map((key, keyIdx) => {
+																const mergedKeyStyle = {
+																	...activeTheme.keyStyle,
+																	...activeTheme.perKeyStyles?.[key.id] ?? {},
+																	...key.keyImageUrl ? {
+																		keyImageUrl: key.keyImageUrl,
+																		keyImageScale: key.keyImageScale || activeTheme.keyStyle.keyImageScale
+																	} : {}
+																};
+																const customCssForKey = resolveKeyCustomDesignStyle(key.designMode, key.customCss || mergedKeyStyle.customCss, key.customXml);
+																const effectiveFontFamily = resolveKeyFontFamily({
+																	fontFamily: mergedKeyStyle.fontFamily || activeLayout.fontFamily,
+																	customFontId: mergedKeyStyle.customFontId || activeLayout.customFontId
+																}, state.customFonts);
+																const isSpecial = key.role && key.role !== "char";
+																const isShiftOn = key.role === "shift" && (shiftOnce || capsLock);
+																const isSelectedSizing = selectedKeyForSizing === key.id;
+																const isPressed = pressedKeyId === key.id;
+																const isBursting = burstKeyState?.id === key.id;
+																const keyPressFx = isBursting ? burstKeyState.effect : resolveEffectiveKeyPressEffect(state.effect, activeLayout.id, key.id, key.role);
+																const fxAccentColor = state.effect.effectUseCustomColor && state.effect.effectCustomColor ? state.effect.effectCustomColor : activeTheme.accentColor;
+																const fxGlow01 = Math.max(.1, Math.min(1, effectiveFxTiming.effectGlowIntensity / 100));
+																const fxSizeScale = Math.max(.6, Math.min(1.8, effectiveFxTiming.effectSize));
+																const fxParticleCount = Math.max(1, Math.min(16, state.effect.effectParticleAmount ?? 8));
+																const hasKeyOverrideBg = Boolean(activeTheme.perKeyStyles?.[key.id]?.backgroundColor);
+																const bg = isShiftOn ? activeTheme.accentColor : isSpecial && !hasKeyOverrideBg ? activeTheme.specialKeyBgColor : mergedKeyStyle.backgroundColor;
+																const hasKeyOverrideFg = Boolean(activeTheme.perKeyStyles?.[key.id]?.textColor);
+																const fg = isShiftOn ? "#FFFFFF" : isSpecial && !hasKeyOverrideFg ? activeTheme.specialKeyTextColor : mergedKeyStyle.textColor;
+																const baseHeight = mergedKeyStyle.heightOverride ?? key.heightPx ?? row.heightPx ?? effectiveSize.rowHeightPx;
+																const finalHeight = Math.max(24, Math.round(baseHeight * activeHeightScale));
+																const finalFont = Math.max(9, Math.round((hasLayoutFontOverride ? effectiveSize.fontSizePx : key.fontSizePx || mergedKeyStyle.fontSize || effectiveSize.fontSizePx) * Math.min(1.18, Math.max(.84, activeHeightScale))));
+																const widthFlex = key.width ?? 1;
+																const explicitWidthPx = mergedKeyStyle.widthOverride ?? key.widthPx;
+																const perKeyStyle = activeTheme.perKeyStyles?.[key.id];
+																const extraH = perKeyStyle?.horizontalGapOverride ?? 0;
+																const extraV = perKeyStyle?.verticalGapOverride ?? 0;
+																const keyShapePatch = getKeyShapeStylePatch(activeTheme.keyShape, mergedKeyStyle, activeTheme.accentColor, key, isPressed);
+																const baseDepth3d = mergedKeyStyle.keyDepth3dPx ?? (state.effect.effect3d && state.effect.effect3d !== "none" ? state.effect.depth3dPx ?? 4 : 0);
+																const depth3d = baseDepth3d > 0 ? baseDepth3d : keyShapePatch.extraDepthPx ?? 0;
+																const depthColor = mergedKeyStyle.keyDepthColor || mergedKeyStyle.shadowColor || "#020617";
+																const resolvedPressAnim = resolveKeyPressAnimation(state.effect, activeLayout.id, key.id);
+																let animClass = "";
+																if (isPressed || isBursting) {
+																	const pa = resolvedPressAnim;
+																	if (pa === "bounce") animClass = "animate-talgol-bounce";
+																	else if (pa === "spring_pop") animClass = "animate-talgol-spring";
+																	else if (pa === "jelly") animClass = "animate-talgol-jelly";
+																	else if (pa === "flip_x") animClass = "animate-talgol-flip-x";
+																	else if (pa === "wobble") animClass = "animate-talgol-wobble";
+																	else if (pa === "tilt_snap") animClass = "animate-talgol-tilt_snap";
+																	else if (pa === "float_lift") animClass = "animate-talgol-float_lift";
+																	else if (pa === "ripple_press") animClass = "animate-talgol-ripple_press";
+																	else if (pa === "elastic_snap") animClass = "animate-talgol-elastic_snap";
+																	else if (pa === "pop_rotate") animClass = "animate-talgol-pop_rotate";
+																	else if (pa === "squash_stretch") animClass = "animate-talgol-squash_stretch";
+																	else if (pa === "shiver_tap") animClass = "animate-talgol-shiver_tap";
+																	else if (pa === "swing_pendulum") animClass = "animate-talgol-swing_pendulum";
+																	else if (pa === "drop_thud") animClass = "animate-talgol-drop_thud";
+																	else if (pa === "twist_snap") animClass = "animate-talgol-twist_snap";
+																}
+																if (!animClass && isBursting) {
+																	if (keyPressFx === "jelly_bounce" || keyPressFx === "liquid_gel") animClass = "animate-talgol-jelly";
+																	else if (keyPressFx === "rubber_pop" || keyPressFx === "cartoon_pop") animClass = "animate-talgol-elastic_snap";
+																	else if (keyPressFx === "spring_bounce" || keyPressFx === "bounce") animClass = "animate-talgol-spring";
+																	else if (keyPressFx === "flip_3d_fx") animClass = "animate-talgol-flip-x";
+																}
+																let transform3d = "";
+																if (state.effect.effect3d === "isometric_block") transform3d = isPressed ? `translate3d(0, ${depth3d}px, 0)` : "translate3d(0, -1px, 4px)";
+																else if (state.effect.effect3d === "floating_elevate") transform3d = isPressed ? "translate3d(0, 2px, 0) scale(0.96)" : "translate3d(0, -2px, 12px)";
+																else if (state.effect.effect3d === "flip_card" && isPressed) transform3d = "rotateY(14deg) scale(0.96)";
+																else if (state.effect.effect3d === "convex_cushion") transform3d = isPressed ? "translate3d(0, 2px, 0) scale(0.95)" : "translate3d(0, -1px, 5px)";
+																else if (state.effect.effect3d === "concave_dish") transform3d = isPressed ? "translate3d(0, 2px, -3px) scale(0.94)" : "translate3d(0, 0, 0)";
+																else if (state.effect.effect3d === "neon_bevel_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(2, depth3d - 1)}px, 0) scale(0.96)` : "translate3d(0, -1px, 6px)";
+																else if (state.effect.effect3d === "layered_deck_3d") transform3d = isPressed ? `translate3d(0, ${depth3d}px, 0) scale(0.96)` : "translate3d(0, -2px, 8px)";
+																else if (state.effect.effect3d === "tilted_stadium_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(2, depth3d)}px, -2px) scale(0.95)` : "translate3d(0, -1px, 6px)";
+																else if (state.effect.effect3d === "arcade_plunger_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(3, depth3d)}px, 0) scale(0.94)` : "translate3d(0, -3px, 10px)";
+																else if (resolvedPressAnim === "press_sink" && isPressed) transform3d = `translateY(${Math.max(2, depth3d)}px) scale(0.95)`;
+																else if (resolvedPressAnim === "pulse_zoom" && isPressed) transform3d = "scale(1.06)";
+																else if (keyPressFx === "magnetic_pull" && isPressed) transform3d = "scale(0.91)";
+																else if (isPressed) transform3d = "scale(0.95)";
+																const baseBgImage = mergedKeyStyle.keyImageUrl ? mergedKeyStyle.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 52%, rgba(0,0,0,0.1) 100%)" : void 0 : mergedKeyStyle.useGradient ? `linear-gradient(${mergedKeyStyle.gradientAngle ?? 145}deg, ${mergedKeyStyle.gradientFrom || bg}, ${mergedKeyStyle.gradientTo || activeTheme.accentColor})` : mergedKeyStyle.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 52%, rgba(0,0,0,0.1) 100%)" : void 0;
+																const resolvedBgImage = keyShapePatch.backgroundOverlay && baseBgImage ? `${keyShapePatch.backgroundOverlay}, ${baseBgImage}` : keyShapePatch.backgroundOverlay || baseBgImage;
+																const boxShadowParts = [`0 2px ${mergedKeyStyle.shadowRadius}px ${mergedKeyStyle.shadowColor}`];
+																if (depth3d > 0 && (state.effect.effect3d !== "none" || mergedKeyStyle.keyDepth3dPx || keyShapePatch.extraDepthPx)) {
+																	const pressedDepth = isPressed ? 1 : depth3d;
+																	if (state.effect.effect3d === "neon_bevel_3d") {
+																		boxShadowParts.push(`0 ${pressedDepth}px 0 ${activeTheme.accentColor}cc`);
+																		boxShadowParts.push(`0 0 10px ${activeTheme.accentColor}66`);
+																		boxShadowParts.push("inset 0 1px 1px rgba(255,255,255,0.38)");
+																	} else if (state.effect.effect3d === "layered_deck_3d") {
+																		boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
+																		boxShadowParts.push(`0 ${pressedDepth + 3}px 0 rgba(2,6,23,0.45)`);
+																	} else if (state.effect.effect3d === "arcade_plunger_3d") {
+																		boxShadowParts.push(`0 ${pressedDepth + 2}px 0 ${depthColor}`);
+																		boxShadowParts.push("inset 0 2px 3px rgba(255,255,255,0.48)");
+																	} else boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
+																}
+																if (state.effect.effect3d === "convex_cushion") boxShadowParts.push("inset 0 2px 4px rgba(255,255,255,0.42)", "inset 0 -3px 5px rgba(0,0,0,0.24)");
+																else if (state.effect.effect3d === "concave_dish") boxShadowParts.push("inset 0 3px 6px rgba(0,0,0,0.34)", "inset 0 -2px 3px rgba(255,255,255,0.24)");
+																if (mergedKeyStyle.glossy) boxShadowParts.push("inset 0 1px 0 rgba(255,255,255,0.42)");
+																if (keyShapePatch.boxShadowExtra) boxShadowParts.push(keyShapePatch.boxShadowExtra);
+																const variantOverride = getThemeVariantKeyOverride(activeTheme, key, rIdx, keyIdx, row.keys.length, Boolean(mergedKeyStyle.keyImageUrl), isShiftOn);
+																const effectivePopupShape = resolveEffectivePopupShape(state.effect.popupShapeStyle, activeTheme.keyShape, state.effect.popupEffect);
+																const popupCfg = getPopupPresentationConfig(effectivePopupShape, state.effect.popupColor, state.effect.popupScale, activeTheme.accentColor, Boolean(state.effect.popupImageUrl), state.effect.popupPosition || "above", state.effect.popupOffsetY ?? 0);
+																return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																	className: "relative flex items-center justify-center",
+																	style: {
+																		flex: explicitWidthPx ? `0 0 ${explicitWidthPx}px` : isScrollableEditRow ? "0 0 auto" : `${widthFlex} 1 0%`,
+																		marginLeft: (key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH > 0 ? `${(key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH}px` : void 0,
+																		marginRight: (key.marginRight ?? 0) + (mergedKeyStyle.marginRightPx ?? 0) + extraH > 0 ? `${(key.marginRight ?? 0) + (mergedKeyStyle.marginRightPx ?? 0) + extraH}px` : void 0,
+																		marginTop: (key.marginTop ?? 0) + extraV > 0 ? `${(key.marginTop ?? 0) + extraV}px` : void 0,
+																		marginBottom: (key.marginBottom ?? 0) + extraV > 0 ? `${(key.marginBottom ?? 0) + extraV}px` : void 0
+																	},
+																	children: [
+																		popupKey?.id === key.id && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+																			className: `absolute ${popupCfg.positionClass} z-30 font-bold flex items-center justify-center pointer-events-none transition-transform overflow-visible ${popupCfg.shapeClass} ${getPopupAnimationClass(state.effect.popupAnimation)} animate-talgol-popup-motion-${state.effect.popupMotionPreset ?? "scale_up"}`,
+																			style: {
+																				...popupCfg.inlineStyle,
+																				color: effectivePopupShape === "comic_pop" ? "#111827" : "#FFFFFF",
+																				fontFamily: effectiveFontFamily,
+																				fontSize: `${finalFont + 4}px`,
+																				fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 700
+																			},
+																			children: [
+																				state.effect.popupImageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+																						src: state.effect.popupImageUrl,
+																						alt: "",
+																						style: getKeyImageObjectStyle(state.effect.popupImageScale),
+																						className: "w-full h-full pointer-events-none select-none"
+																					})
+																				}),
+																				popupCfg.badgeIcon === "sparkle" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute top-0.5 right-1 text-[9px] text-amber-200 pointer-events-none z-10",
+																					children: "✦"
+																				}),
+																				popupCfg.badgeIcon === "hud" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "absolute top-0.5 left-1 w-1.5 h-1.5 rounded-full bg-cyan-300 pointer-events-none z-10" }),
+																				popupKey.sticker && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute -top-2.5 -right-2 text-sm leading-none pointer-events-none z-20 drop-shadow",
+																					children: popupKey.sticker
+																				}),
+																				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]",
+																					children: popupKey.label
+																				})
+																			]
+																		}),
+																		/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+																			type: "button",
+																			"data-active-pond-key": state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? "true" : void 0,
+																			"aria-label": key.label || (key.role === "lang" ? "Switch Language" : key.role === "space" ? "Space" : key.role || "Key"),
+																			onPointerDown: (e) => handleKeyPointerDown(key, e, isScrollableEditRow, rIdx, keyIdx),
+																			onPointerMove: (e) => handleKeyPointerMove(key, e),
+																			onPointerUp: (e) => handleKeyPointerUp(key, e),
+																			onPointerCancel: handleKeyPointerCancel,
+																			onPointerLeave: handleKeyPointerLeave,
+																			onContextMenu: (e) => e.preventDefault(),
+																			className: `relative w-full ${keyPressFx !== "none" ? "overflow-visible" : "overflow-hidden"} flex flex-col items-center justify-center font-medium transition-all select-none ${isScrollableEditRow ? "" : "touch-none"} ${animClass} ${isExtraEditRow ? "px-2.5 min-w-[46px]" : ""} ${!isPressed ? "hover:brightness-105" : ""} ${isSelectedSizing ? "ring-2 ring-teal-400" : ""}`,
+																			style: {
+																				height: `${finalHeight}px`,
+																				backgroundColor: bg,
+																				color: fg,
+																				fontFamily: effectiveFontFamily,
+																				fontSize: isExtraEditRow ? `${Math.max(11, Math.min(13, finalFont - 2))}px` : `${finalFont}px`,
+																				fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 500,
+																				letterSpacing: mergedKeyStyle.letterSpacing ? `${mergedKeyStyle.letterSpacing}px` : void 0,
+																				opacity: mergedKeyStyle.opacity ?? 1,
+																				border: mergedKeyStyle.borderWidth ? `${mergedKeyStyle.borderWidth}px solid ${mergedKeyStyle.borderColor || "rgba(255,255,255,0.2)"}` : keyShapePatch.borderOverride,
+																				backdropFilter: mergedKeyStyle.backdropBlurPx ? `blur(${mergedKeyStyle.backdropBlurPx}px)` : keyShapePatch.backdropFilterExtra,
+																				boxShadow: boxShadowParts.join(", "),
+																				textShadow: mergedKeyStyle.textShadowRadius > 0 ? `0 1px ${mergedKeyStyle.textShadowRadius}px ${mergedKeyStyle.textShadowColor}` : void 0,
+																				backgroundImage: resolvedBgImage,
+																				backgroundSize: keyShapePatch.backgroundSizeExtra,
+																				transform: transform3d || void 0,
+																				transitionDuration: `${effectiveFxTiming.animationDurationMs}ms`,
+																				...customCssForKey,
+																				...variantOverride?.stylePatch ?? {},
+																				borderRadius: keyShapePatch.borderRadius,
+																				...keyShapePatch.clipPath ? {
+																					clipPath: keyShapePatch.clipPath,
+																					border: "none"
+																				} : {}
+																			},
+																			children: [
+																				mergedKeyStyle.keyImageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+																						src: mergedKeyStyle.keyImageUrl,
+																						alt: "",
+																						style: getKeyImageObjectStyle(mergedKeyStyle.keyImageScale),
+																						className: "w-full h-full pointer-events-none select-none"
+																					})
+																				}),
+																				key.role === "space" && state.effect.spacebarAquarium?.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SpacebarAquariumLayer, { config: state.effect.spacebarAquarium }),
+																				state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id && !(key.role === "space" && state.effect.spacebarAquarium?.enabled) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					"data-testid": "type-key-pond-layer",
+																					className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-[2]",
+																					"aria-hidden": "true",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SpacebarAquariumLayer, {
+																						config: {
+																							...state.effect.spacebarAquarium,
+																							enabled: true,
+																							fishCount: 2
+																						},
+																						compact: true
+																					})
+																				}),
+																				keyShapePatch.polygonOutlinePoints && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
+																					viewBox: "0 0 100 100",
+																					preserveAspectRatio: "none",
+																					className: "absolute inset-0 w-full h-full pointer-events-none z-[1]",
+																					"aria-hidden": "true",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polygon", {
+																						points: keyShapePatch.polygonOutlinePoints,
+																						fill: "none",
+																						stroke: keyShapePatch.polygonOutlineStroke || "rgba(148,163,184,0.65)",
+																						strokeWidth: Math.max(1.2, mergedKeyStyle.borderWidth || 1.4),
+																						vectorEffect: "non-scaling-stroke",
+																						strokeLinejoin: "round"
+																					})
+																				}),
+																				keyPressFx !== "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(keyPressFx === "mech_glow" || keyPressFx === "neon_glow") && pressWaveOrigin && Math.abs(rIdx - pressWaveOrigin.rowIdx) <= 1 && Math.abs(keyIdx - pressWaveOrigin.keyIdx) <= 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute inset-0 pointer-events-none rounded-[inherit] transition-opacity z-20",
+																					style: {
+																						border: rIdx === pressWaveOrigin.rowIdx && keyIdx === pressWaveOrigin.keyIdx ? `2.5px solid ${fxAccentColor}` : `1.5px solid ${fxAccentColor}88`,
+																						boxShadow: rIdx === pressWaveOrigin.rowIdx && keyIdx === pressWaveOrigin.keyIdx ? `0 0 ${Math.round(18 * fxGlow01)}px ${fxAccentColor}, inset 0 0 10px ${fxAccentColor}77` : `0 0 ${Math.round(9 * fxGlow01)}px ${fxAccentColor}66`
+																					}
+																				}), isPressed && keyPressFx === "glow" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute inset-0 opacity-40 pointer-events-none rounded-[inherit] z-20",
+																					style: { backgroundColor: fxAccentColor }
+																				})] }),
+																				state.settings.keyHintsVisible !== false && (key.doublePress || key.longPressOutput) && key.role === "char" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute top-0.5 right-1 text-[9px] opacity-55 leading-none pointer-events-none",
+																					children: key.doublePress || key.longPressOutput
+																				}),
+																				selectionMode && (key.tapAction === "Toggle selection" || key.iconName === "toggle_sel" || key.role === "action" && key.longPressAction === "Toggle selection") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					"data-testid": "toggle-sel-active-dot",
+																					"aria-label": "Selection active",
+																					className: "absolute top-1 right-1 w-1.5 h-1.5 rounded-full pointer-events-none z-20 ring-1 ring-white/90",
+																					style: {
+																						backgroundColor: activeTheme.accentColor || "#10b981",
+																						boxShadow: `0 0 4px ${activeTheme.accentColor || "#10b981"}`
+																					}
+																				}),
+																				key.role === "space" && state.settings.showLayoutIndicator !== false && isBengaliIndicatorLayout(activeLayout) && (() => {
+																					const dotColor = resolveLayoutIndicatorColor(activeLayout, state.settings.layoutIndicatorColors, state.layouts);
+																					return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																						"data-testid": "spacebar-layout-indicator-dot",
+																						"aria-label": `${activeLayout.name} active indicator`,
+																						className: "absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full pointer-events-none z-20 ring-1 ring-white/90",
+																						style: {
+																							backgroundColor: dotColor,
+																							boxShadow: `0 0 4px ${dotColor}`
+																						}
+																					});
+																				})(),
+																				hasAnyKeyGesture(key) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute bottom-0.5 right-1 w-1 h-1 rounded-full opacity-55 pointer-events-none",
+																					style: { backgroundColor: activeTheme.accentColor },
+																					"aria-hidden": "true"
+																				}),
+																				variantOverride?.stickerVariant && variantOverride?.stickerRole ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+																					className: "relative z-10 flex items-center justify-center w-full h-full pointer-events-none",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SchemeMotifStickerSvg, {
+																						variant: variantOverride.stickerVariant,
+																						role: variantOverride.stickerRole,
+																						className: variantOverride.stickerVariant === "nature_dewdrop_crystal" && variantOverride.stickerRole === "space" ? "w-full h-full" : variantOverride.stickerRole === "space" ? "w-16 h-7" : "w-8 h-8"
+																					})
+																				}) : variantOverride?.isNeonSpacebar ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "relative z-10 w-12 h-[2px] rounded-full bg-white/30 block pointer-events-none",
+																					"aria-hidden": "true"
+																				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(key.iconName || key.iconData || key.iconStyleId) && key.iconScale === "full_cover" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																					className: "absolute inset-0 z-[5] w-full h-full flex items-center justify-center pointer-events-none overflow-hidden",
+																					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyIconRenderer, {
+																						iconFormat: key.iconFormat,
+																						iconStyleId: key.iconStyleId,
+																						iconName: key.iconName,
+																						iconData: key.iconData,
+																						iconScale: key.iconScale,
+																						iconSizeScale: key.iconSizeScale,
+																						iconOffsetX: key.iconOffsetX,
+																						iconOffsetY: key.iconOffsetY,
+																						iconAlpha: key.iconAlpha,
+																						className: "w-full h-full"
+																					})
+																				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+																					className: "relative z-10 flex items-center justify-center gap-1 truncate px-0.5 leading-none",
+																					children: [(key.iconName || key.iconData || key.iconStyleId) && key.iconScale !== "full_cover" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyIconRenderer, {
+																						iconFormat: key.iconFormat,
+																						iconStyleId: key.iconStyleId,
+																						iconName: key.iconName,
+																						iconData: key.iconData,
+																						iconScale: key.iconScale,
+																						iconSizeScale: key.iconSizeScale,
+																						iconOffsetX: key.iconOffsetX,
+																						iconOffsetY: key.iconOffsetY,
+																						iconAlpha: key.iconAlpha,
+																						className: "w-4 h-4 shrink-0"
+																					}), key.role === "lang" && !key.iconName && !key.iconData ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-4 h-4 mx-auto" }) : (shiftOnce || capsLock) && (key.shiftLabel || key.shiftOutput) && key.role === "char" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: key.shiftLabel || key.shiftOutput }) : key.label ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																						className: `truncate ${key.role === "space" && state.effect.spacebarAquarium?.enabled || state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] font-bold" : ""}`,
+																						style: key.role === "space" && state.effect.spacebarAquarium?.enabled || state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? { color: getSpacebarAquariumPreset(state.effect.spacebarAquarium?.variant).textColor } : void 0,
+																						children: key.label
+																					}) : null]
+																				})] })
+																			]
+																		}),
+																		keyPressFx !== "none" && isBursting && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyPressBurstOverlay, {
+																			effect: keyPressFx,
+																			nonce: burstKeyState?.nonce ?? 0,
+																			accentColor: fxAccentColor,
+																			useCustomColor: Boolean(state.effect.effectUseCustomColor),
+																			glow01: fxGlow01,
+																			sizeScale: fxSizeScale,
+																			particleCount: fxParticleCount,
+																			borderRadius: keyShapePatch.borderRadius
+																		})
+																	]
+																}, key.id);
 															})
-														]
+														}, row.id);
 													})
 												]
-											});
-										})(),
+											})
+										]
+									}),
+									state.settings.floatingMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											onPointerDown: (e) => startFloatingInteraction("resize-left", e),
+											className: "absolute top-6 bottom-5 left-0 w-2 cursor-ew-resize z-30 touch-none hover:bg-teal-400/35",
+											title: "Drag to resize width"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											onPointerDown: (e) => startFloatingInteraction("resize-right", e),
+											className: "absolute top-6 bottom-5 right-0 w-2 cursor-ew-resize z-30 touch-none hover:bg-teal-400/35",
+											title: "Drag to resize width"
+										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											ref: matrixRef,
-											onPointerDown: () => setIsPointerDownMatrix(true),
-											onPointerUp: () => {
-												setIsPointerDownMatrix(false);
-												window.setTimeout(() => setTrailPoints([]), 240);
-											},
-											onPointerLeave: () => {
-												setIsPointerDownMatrix(false);
-												setTrailPoints([]);
-											},
-											onPointerMove: handleMatrixPointerMove,
-											className: `relative z-10 flex flex-col ${layoutAnimActive && layoutChangeTransition !== "none" ? `animate-talgol-layout-${layoutChangeTransition}` : ""}`,
-											style: {
-												marginTop: state.settings.showSuggestionBar ? `${effectiveSize.topRowSuggestionGapPx ?? 0}px` : void 0,
-												paddingLeft: `${effectiveSize.borderKeyGapLeftPx ?? 6}px`,
-												paddingRight: `${effectiveSize.borderKeyGapRightPx ?? 6}px`,
-												paddingTop: `${effectiveSize.borderKeyGapTopPx ?? 6}px`,
-												paddingBottom: `${activeTheme.themeVariant === "nature_dewdrop_crystal" ? Math.max(20, effectiveSize.borderKeyGapBottomPx ?? 6) : effectiveSize.borderKeyGapBottomPx ?? 6}px`,
-												perspective: state.effect.effect3d && state.effect.effect3d !== "none" ? `${state.effect.perspective3dPx ?? 750}px` : void 0,
-												transform: state.effect.effect3d === "tilt_perspective" ? "rotateX(10deg)" : state.effect.effect3d === "tilted_stadium_3d" ? "rotateX(13deg)" : void 0,
-												transformStyle: "preserve-3d",
-												"--talgol-tr-duration": `${transitionDurationMs}ms`,
-												"--talgol-kb-show-dur": `${transitionDurationMs}ms`,
-												"--talgol-slide-x": `${layoutSlideDir * 16}px`
-											},
+											className: "relative z-20 h-5 px-2 bg-slate-950/70 flex items-center justify-between border-t border-white/10",
 											children: [
-												melodyPulse && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													"data-testid": "spacebar-melody-pulse",
-													className: "pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600/95 via-fuchsia-600/95 to-indigo-600/95 px-3 py-1 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/40 animate-bounce",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														"aria-hidden": "true",
-														children: "♪"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-														melodyPulse.count,
-														" ",
-														melodyPulse.count === 1 ? "note" : "notes"
-													] })]
-												}, melodyPulse.nonce),
-												activeHopRun && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyHopTrailOverlay, {
-													run: activeHopRun,
-													testId: "key-hop-trail-overlay"
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													onPointerDown: (e) => startFloatingInteraction("resize-bottom", e),
+													className: "w-12 h-full flex items-center justify-start cursor-ns-resize touch-none text-[10px] text-slate-300",
+													title: "লম্বায় ছোট-বড় করুন",
+													children: "↕ H"
 												}),
-												activePondJump && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyHopTrailOverlay, {
-													run: activePondJump,
-													testId: "spacebar-pond-jump-overlay"
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													onPointerDown: (e) => startFloatingInteraction("move", e),
+													className: "flex-1 h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none",
+													title: "ড্র্যাগ করে সরান",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-10 h-1 rounded-full bg-white/45 block" })
 												}),
-												activeScene && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyboardSceneOverlay, {
-													scene: activeScene,
-													testId: "keyboard-scene-overlay"
-												}),
-												effectiveFxTiming.pressEffectEnabled && pressWaveOrigin && (() => {
-													const waveFx = pressWaveOrigin.effect;
-													const fxColor = state.effect.effectUseCustomColor && state.effect.effectCustomColor ? state.effect.effectCustomColor : activeTheme.accentColor;
-													const fxSize = Math.max(.6, Math.min(1.8, effectiveFxTiming.effectSize));
-													const fxGlow01 = Math.max(.1, Math.min(1, effectiveFxTiming.effectGlowIntensity / 100));
-													return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-														className: "absolute inset-0 pointer-events-none overflow-hidden z-20",
-														"aria-hidden": "true",
-														children: [
-															(waveFx === "color_wave" || waveFx === "aurora_prism" || waveFx === "wave_press" || waveFx === "rainbow_ripple" || waveFx === "rainbow_trail" || waveFx === "liquid_splash") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_jsx_runtime.Fragment, { children: waveFx === "wave_press" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
-																viewBox: "0 0 360 80",
-																preserveAspectRatio: "none",
-																className: "absolute inset-x-0 h-16 -translate-y-1/2 animate-talgol-fx-wave-glide",
-																style: {
-																	top: `${pressWaveOrigin.yPct}%`,
-																	opacity: fxGlow01
-																},
-																children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-																	d: "M0,40 Q45,10 90,40 T180,40 T270,40 T360,40",
-																	fill: "none",
-																	stroke: "#0EA5E9",
-																	strokeWidth: "4",
-																	strokeLinecap: "round"
-																}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", {
-																	d: "M0,48 Q45,18 90,48 T180,48 T270,48 T360,48",
-																	fill: "none",
-																	stroke: "#38BDF8",
-																	strokeWidth: "2",
-																	opacity: "0.7"
-																})]
-															}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "absolute w-44 h-44 rounded-full animate-talgol-color-wave",
-																style: {
-																	left: `${pressWaveOrigin.xPct}%`,
-																	top: `${pressWaveOrigin.yPct}%`,
-																	transform: `translate(-50%, -50%) scale(${fxSize})`,
-																	opacity: fxGlow01,
-																	background: waveFx === "rainbow_ripple" || waveFx === "rainbow_trail" ? "conic-gradient(from 0deg, rgba(244,63,94,0.45), rgba(245,158,11,0.45), rgba(16,185,129,0.45), rgba(56,189,248,0.45), rgba(168,85,247,0.45), rgba(244,63,94,0.45))" : waveFx === "aurora_prism" ? "radial-gradient(circle, rgba(34,211,238,0.52) 0%, rgba(168,85,247,0.34) 42%, rgba(236,72,153,0.18) 68%, transparent 80%)" : `radial-gradient(circle, ${fxColor}88 0%, rgba(124,58,237,0.34) 45%, rgba(56,189,248,0.16) 72%, transparent 82%)`
-																}
-															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																className: "absolute w-28 h-28 rounded-full border-2 animate-talgol-color-wave",
-																style: {
-																	left: `${pressWaveOrigin.xPct}%`,
-																	top: `${pressWaveOrigin.yPct}%`,
-																	borderColor: waveFx === "rainbow_ripple" ? "#EC4899" : fxColor,
-																	opacity: fxGlow01
-																}
-															})] }) }),
-															(waveFx === "circuit_pulse" || waveFx === "electric_shock" || waveFx === "laser_flash") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "absolute inset-x-0 h-[2.5px] animate-talgol-circuit-x",
-																	style: {
-																		top: `${pressWaveOrigin.yPct}%`,
-																		background: waveFx === "laser_flash" ? "linear-gradient(90deg, transparent, #F43F5E, #FFFFFF, #F43F5E, transparent)" : waveFx === "electric_shock" ? "linear-gradient(90deg, transparent, #38BDF8, #E0F2FE, #A855F7, transparent)" : "linear-gradient(90deg, transparent, #22C55E, #86EFAC, #22C55E, transparent)",
-																		boxShadow: `0 0 ${Math.round(12 * fxGlow01)}px ${fxColor}`
-																	}
-																}),
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "absolute inset-y-0 w-[2.5px] animate-talgol-circuit-y",
-																	style: {
-																		left: `${pressWaveOrigin.xPct}%`,
-																		background: waveFx === "laser_flash" ? "linear-gradient(180deg, transparent, #22D3EE, #FFFFFF, #22D3EE, transparent)" : waveFx === "electric_shock" ? "linear-gradient(180deg, transparent, #38BDF8, #E0F2FE, #A855F7, transparent)" : "linear-gradient(180deg, transparent, #22C55E, #86EFAC, #22C55E, transparent)",
-																		boxShadow: `0 0 ${Math.round(12 * fxGlow01)}px ${fxColor}`
-																	}
-																}),
-																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																	className: "absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full animate-talgol-shockwave",
-																	style: {
-																		left: `${pressWaveOrigin.xPct}%`,
-																		top: `${pressWaveOrigin.yPct}%`,
-																		backgroundColor: waveFx === "laser_flash" ? "#FFFFFF" : fxColor,
-																		boxShadow: `0 0 ${Math.round(14 * fxGlow01)}px ${fxColor}`
-																	}
-																})
-															] }),
-															waveFx === "matrix_flash" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																className: "absolute inset-x-0 h-14 animate-talgol-matrix-sweep",
-																style: { background: "linear-gradient(180deg, transparent, rgba(16,185,129,0.28), transparent)" }
-															})
-														]
-													}, pressWaveOrigin.id);
-												})(),
-												state.effect.swipeTrailEnabled && trailPoints.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
-													className: "absolute inset-0 w-full h-full pointer-events-none z-20",
-													children: state.effect.swipeTrailStyle === "spark_dots" ? trailPoints.map((pt, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
-														cx: pt.x,
-														cy: pt.y,
-														r: 2 + idx / trailPoints.length * 3,
-														fill: state.effect.swipeTrailColor,
-														opacity: (idx + 1) / trailPoints.length
-													}, idx)) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polyline", {
-														fill: "none",
-														stroke: state.effect.swipeTrailColor,
-														strokeWidth: state.effect.swipeTrailStyle === "ribbon" ? 6 : 3,
-														strokeLinecap: "round",
-														strokeLinejoin: "round",
-														opacity: .75,
-														points: trailPoints.map((p) => `${p.x},${p.y}`).join(" ")
-													})
-												}),
-												renderedRows.map((row, rIdx) => {
-													const isScrollableEditRow = row.id === "__extra_edit_row__" && row.keys.length > 7;
-													const isExtraEditRow = row.id === "__extra_edit_row__";
-													const hGap = row.horizontalGap ?? activeTheme.keyStyle.horizontalGapOverride ?? effectiveSize.horizontalGapPx;
-													const vGap = row.verticalGap ?? activeTheme.keyStyle.verticalGapOverride ?? effectiveSize.verticalGapPx;
-													return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: `talgol-matrix-row ${isScrollableEditRow ? "flex items-center justify-start overflow-x-auto no-scrollbar" : "flex items-center justify-center"}`,
-														style: {
-															width: row.widthPercent && row.widthPercent < 100 ? `${row.widthPercent}%` : "100%",
-															marginInline: "auto",
-															gap: `${hGap}px`,
-															marginBottom: rIdx < renderedRows.length - 1 ? `${vGap}px` : 0,
-															animationDelay: layoutAnimActive && layoutChangeTransition === "cascade_wave" ? `${rIdx * 28}ms` : void 0
-														},
-														children: row.keys.map((key, keyIdx) => {
-															const mergedKeyStyle = {
-																...activeTheme.keyStyle,
-																...activeTheme.perKeyStyles?.[key.id] ?? {},
-																...key.keyImageUrl ? {
-																	keyImageUrl: key.keyImageUrl,
-																	keyImageScale: key.keyImageScale || activeTheme.keyStyle.keyImageScale
-																} : {}
-															};
-															const customCssForKey = resolveKeyCustomDesignStyle(key.designMode, key.customCss || mergedKeyStyle.customCss, key.customXml);
-															const effectiveFontFamily = resolveKeyFontFamily({
-																fontFamily: mergedKeyStyle.fontFamily || activeLayout.fontFamily,
-																customFontId: mergedKeyStyle.customFontId || activeLayout.customFontId
-															}, state.customFonts);
-															const isSpecial = key.role && key.role !== "char";
-															const isShiftOn = key.role === "shift" && (shiftOnce || capsLock);
-															const isSelectedSizing = selectedKeyForSizing === key.id;
-															const isPressed = pressedKeyId === key.id;
-															const isBursting = burstKeyState?.id === key.id;
-															const keyPressFx = isBursting ? burstKeyState.effect : resolveEffectiveKeyPressEffect(state.effect, activeLayout.id, key.id, key.role);
-															const fxAccentColor = state.effect.effectUseCustomColor && state.effect.effectCustomColor ? state.effect.effectCustomColor : activeTheme.accentColor;
-															const fxGlow01 = Math.max(.1, Math.min(1, effectiveFxTiming.effectGlowIntensity / 100));
-															const fxSizeScale = Math.max(.6, Math.min(1.8, effectiveFxTiming.effectSize));
-															const fxParticleCount = Math.max(1, Math.min(16, state.effect.effectParticleAmount ?? 8));
-															const hasKeyOverrideBg = Boolean(activeTheme.perKeyStyles?.[key.id]?.backgroundColor);
-															const bg = isShiftOn ? activeTheme.accentColor : isSpecial && !hasKeyOverrideBg ? activeTheme.specialKeyBgColor : mergedKeyStyle.backgroundColor;
-															const hasKeyOverrideFg = Boolean(activeTheme.perKeyStyles?.[key.id]?.textColor);
-															const fg = isShiftOn ? "#FFFFFF" : isSpecial && !hasKeyOverrideFg ? activeTheme.specialKeyTextColor : mergedKeyStyle.textColor;
-															const baseHeight = mergedKeyStyle.heightOverride ?? key.heightPx ?? row.heightPx ?? effectiveSize.rowHeightPx;
-															const finalHeight = Math.max(24, Math.round(baseHeight * activeHeightScale));
-															const finalFont = Math.max(9, Math.round((hasLayoutFontOverride ? effectiveSize.fontSizePx : key.fontSizePx || mergedKeyStyle.fontSize || effectiveSize.fontSizePx) * Math.min(1.18, Math.max(.84, activeHeightScale))));
-															const widthFlex = key.width ?? 1;
-															const explicitWidthPx = mergedKeyStyle.widthOverride ?? key.widthPx;
-															const perKeyStyle = activeTheme.perKeyStyles?.[key.id];
-															const extraH = perKeyStyle?.horizontalGapOverride ?? 0;
-															const extraV = perKeyStyle?.verticalGapOverride ?? 0;
-															const keyShapePatch = getKeyShapeStylePatch(activeTheme.keyShape, mergedKeyStyle, activeTheme.accentColor, key, isPressed);
-															const baseDepth3d = mergedKeyStyle.keyDepth3dPx ?? (state.effect.effect3d && state.effect.effect3d !== "none" ? state.effect.depth3dPx ?? 4 : 0);
-															const depth3d = baseDepth3d > 0 ? baseDepth3d : keyShapePatch.extraDepthPx ?? 0;
-															const depthColor = mergedKeyStyle.keyDepthColor || mergedKeyStyle.shadowColor || "#020617";
-															const resolvedPressAnim = resolveKeyPressAnimation(state.effect, activeLayout.id, key.id);
-															let animClass = "";
-															if (isPressed || isBursting) {
-																const pa = resolvedPressAnim;
-																if (pa === "bounce") animClass = "animate-talgol-bounce";
-																else if (pa === "spring_pop") animClass = "animate-talgol-spring";
-																else if (pa === "jelly") animClass = "animate-talgol-jelly";
-																else if (pa === "flip_x") animClass = "animate-talgol-flip-x";
-																else if (pa === "wobble") animClass = "animate-talgol-wobble";
-																else if (pa === "tilt_snap") animClass = "animate-talgol-tilt_snap";
-																else if (pa === "float_lift") animClass = "animate-talgol-float_lift";
-																else if (pa === "ripple_press") animClass = "animate-talgol-ripple_press";
-																else if (pa === "elastic_snap") animClass = "animate-talgol-elastic_snap";
-																else if (pa === "pop_rotate") animClass = "animate-talgol-pop_rotate";
-																else if (pa === "squash_stretch") animClass = "animate-talgol-squash_stretch";
-																else if (pa === "shiver_tap") animClass = "animate-talgol-shiver_tap";
-																else if (pa === "swing_pendulum") animClass = "animate-talgol-swing_pendulum";
-																else if (pa === "drop_thud") animClass = "animate-talgol-drop_thud";
-																else if (pa === "twist_snap") animClass = "animate-talgol-twist_snap";
-															}
-															if (!animClass && isBursting) {
-																if (keyPressFx === "jelly_bounce" || keyPressFx === "liquid_gel") animClass = "animate-talgol-jelly";
-																else if (keyPressFx === "rubber_pop" || keyPressFx === "cartoon_pop") animClass = "animate-talgol-elastic_snap";
-																else if (keyPressFx === "spring_bounce" || keyPressFx === "bounce") animClass = "animate-talgol-spring";
-																else if (keyPressFx === "flip_3d_fx") animClass = "animate-talgol-flip-x";
-															}
-															let transform3d = "";
-															if (state.effect.effect3d === "isometric_block") transform3d = isPressed ? `translate3d(0, ${depth3d}px, 0)` : "translate3d(0, -1px, 4px)";
-															else if (state.effect.effect3d === "floating_elevate") transform3d = isPressed ? "translate3d(0, 2px, 0) scale(0.96)" : "translate3d(0, -2px, 12px)";
-															else if (state.effect.effect3d === "flip_card" && isPressed) transform3d = "rotateY(14deg) scale(0.96)";
-															else if (state.effect.effect3d === "convex_cushion") transform3d = isPressed ? "translate3d(0, 2px, 0) scale(0.95)" : "translate3d(0, -1px, 5px)";
-															else if (state.effect.effect3d === "concave_dish") transform3d = isPressed ? "translate3d(0, 2px, -3px) scale(0.94)" : "translate3d(0, 0, 0)";
-															else if (state.effect.effect3d === "neon_bevel_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(2, depth3d - 1)}px, 0) scale(0.96)` : "translate3d(0, -1px, 6px)";
-															else if (state.effect.effect3d === "layered_deck_3d") transform3d = isPressed ? `translate3d(0, ${depth3d}px, 0) scale(0.96)` : "translate3d(0, -2px, 8px)";
-															else if (state.effect.effect3d === "tilted_stadium_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(2, depth3d)}px, -2px) scale(0.95)` : "translate3d(0, -1px, 6px)";
-															else if (state.effect.effect3d === "arcade_plunger_3d") transform3d = isPressed ? `translate3d(0, ${Math.max(3, depth3d)}px, 0) scale(0.94)` : "translate3d(0, -3px, 10px)";
-															else if (resolvedPressAnim === "press_sink" && isPressed) transform3d = `translateY(${Math.max(2, depth3d)}px) scale(0.95)`;
-															else if (resolvedPressAnim === "pulse_zoom" && isPressed) transform3d = "scale(1.06)";
-															else if (keyPressFx === "magnetic_pull" && isPressed) transform3d = "scale(0.91)";
-															else if (isPressed) transform3d = "scale(0.95)";
-															const baseBgImage = mergedKeyStyle.keyImageUrl ? mergedKeyStyle.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 52%, rgba(0,0,0,0.1) 100%)" : void 0 : mergedKeyStyle.useGradient ? `linear-gradient(${mergedKeyStyle.gradientAngle ?? 145}deg, ${mergedKeyStyle.gradientFrom || bg}, ${mergedKeyStyle.gradientTo || activeTheme.accentColor})` : mergedKeyStyle.glossy ? "linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 52%, rgba(0,0,0,0.1) 100%)" : void 0;
-															const resolvedBgImage = keyShapePatch.backgroundOverlay && baseBgImage ? `${keyShapePatch.backgroundOverlay}, ${baseBgImage}` : keyShapePatch.backgroundOverlay || baseBgImage;
-															const boxShadowParts = [`0 2px ${mergedKeyStyle.shadowRadius}px ${mergedKeyStyle.shadowColor}`];
-															if (depth3d > 0 && (state.effect.effect3d !== "none" || mergedKeyStyle.keyDepth3dPx || keyShapePatch.extraDepthPx)) {
-																const pressedDepth = isPressed ? 1 : depth3d;
-																if (state.effect.effect3d === "neon_bevel_3d") {
-																	boxShadowParts.push(`0 ${pressedDepth}px 0 ${activeTheme.accentColor}cc`);
-																	boxShadowParts.push(`0 0 10px ${activeTheme.accentColor}66`);
-																	boxShadowParts.push("inset 0 1px 1px rgba(255,255,255,0.38)");
-																} else if (state.effect.effect3d === "layered_deck_3d") {
-																	boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
-																	boxShadowParts.push(`0 ${pressedDepth + 3}px 0 rgba(2,6,23,0.45)`);
-																} else if (state.effect.effect3d === "arcade_plunger_3d") {
-																	boxShadowParts.push(`0 ${pressedDepth + 2}px 0 ${depthColor}`);
-																	boxShadowParts.push("inset 0 2px 3px rgba(255,255,255,0.48)");
-																} else boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
-															}
-															if (state.effect.effect3d === "convex_cushion") boxShadowParts.push("inset 0 2px 4px rgba(255,255,255,0.42)", "inset 0 -3px 5px rgba(0,0,0,0.24)");
-															else if (state.effect.effect3d === "concave_dish") boxShadowParts.push("inset 0 3px 6px rgba(0,0,0,0.34)", "inset 0 -2px 3px rgba(255,255,255,0.24)");
-															if (mergedKeyStyle.glossy) boxShadowParts.push("inset 0 1px 0 rgba(255,255,255,0.42)");
-															if (keyShapePatch.boxShadowExtra) boxShadowParts.push(keyShapePatch.boxShadowExtra);
-															const variantOverride = getThemeVariantKeyOverride(activeTheme, key, rIdx, keyIdx, row.keys.length, Boolean(mergedKeyStyle.keyImageUrl), isShiftOn);
-															const effectivePopupShape = resolveEffectivePopupShape(state.effect.popupShapeStyle, activeTheme.keyShape, state.effect.popupEffect);
-															const popupCfg = getPopupPresentationConfig(effectivePopupShape, state.effect.popupColor, state.effect.popupScale, activeTheme.accentColor, Boolean(state.effect.popupImageUrl), state.effect.popupPosition || "above", state.effect.popupOffsetY ?? 0);
-															return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																className: "relative flex items-center justify-center",
-																style: {
-																	flex: explicitWidthPx ? `0 0 ${explicitWidthPx}px` : isScrollableEditRow ? "0 0 auto" : `${widthFlex} 1 0%`,
-																	marginLeft: (key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH > 0 ? `${(key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH}px` : void 0,
-																	marginRight: (key.marginRight ?? 0) + (mergedKeyStyle.marginRightPx ?? 0) + extraH > 0 ? `${(key.marginRight ?? 0) + (mergedKeyStyle.marginRightPx ?? 0) + extraH}px` : void 0,
-																	marginTop: (key.marginTop ?? 0) + extraV > 0 ? `${(key.marginTop ?? 0) + extraV}px` : void 0,
-																	marginBottom: (key.marginBottom ?? 0) + extraV > 0 ? `${(key.marginBottom ?? 0) + extraV}px` : void 0
-																},
-																children: [
-																	popupKey?.id === key.id && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-																		className: `absolute ${popupCfg.positionClass} z-30 font-bold flex items-center justify-center pointer-events-none transition-transform overflow-visible ${popupCfg.shapeClass} ${getPopupAnimationClass(state.effect.popupAnimation)} animate-talgol-popup-motion-${state.effect.popupMotionPreset ?? "scale_up"}`,
-																		style: {
-																			...popupCfg.inlineStyle,
-																			color: effectivePopupShape === "comic_pop" ? "#111827" : "#FFFFFF",
-																			fontFamily: effectiveFontFamily,
-																			fontSize: `${finalFont + 4}px`,
-																			fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 700
-																		},
-																		children: [
-																			state.effect.popupImageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-																					src: state.effect.popupImageUrl,
-																					alt: "",
-																					style: getKeyImageObjectStyle(state.effect.popupImageScale),
-																					className: "w-full h-full pointer-events-none select-none"
-																				})
-																			}),
-																			popupCfg.badgeIcon === "sparkle" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute top-0.5 right-1 text-[9px] text-amber-200 pointer-events-none z-10",
-																				children: "✦"
-																			}),
-																			popupCfg.badgeIcon === "hud" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "absolute top-0.5 left-1 w-1.5 h-1.5 rounded-full bg-cyan-300 pointer-events-none z-10" }),
-																			popupKey.sticker && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute -top-2.5 -right-2 text-sm leading-none pointer-events-none z-20 drop-shadow",
-																				children: popupKey.sticker
-																			}),
-																			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]",
-																				children: popupKey.label
-																			})
-																		]
-																	}),
-																	/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-																		type: "button",
-																		"data-active-pond-key": state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? "true" : void 0,
-																		"aria-label": key.label || (key.role === "lang" ? "Switch Language" : key.role === "space" ? "Space" : key.role || "Key"),
-																		onPointerDown: (e) => handleKeyPointerDown(key, e, isScrollableEditRow, rIdx, keyIdx),
-																		onPointerMove: (e) => handleKeyPointerMove(key, e),
-																		onPointerUp: (e) => handleKeyPointerUp(key, e),
-																		onPointerCancel: handleKeyPointerCancel,
-																		onPointerLeave: handleKeyPointerLeave,
-																		onContextMenu: (e) => e.preventDefault(),
-																		className: `relative w-full ${keyPressFx !== "none" ? "overflow-visible" : "overflow-hidden"} flex flex-col items-center justify-center font-medium transition-all select-none ${isScrollableEditRow ? "" : "touch-none"} ${animClass} ${isExtraEditRow ? "px-2.5 min-w-[46px]" : ""} ${!isPressed ? "hover:brightness-105" : ""} ${isSelectedSizing ? "ring-2 ring-teal-400" : ""}`,
-																		style: {
-																			height: `${finalHeight}px`,
-																			backgroundColor: bg,
-																			color: fg,
-																			fontFamily: effectiveFontFamily,
-																			fontSize: isExtraEditRow ? `${Math.max(11, Math.min(13, finalFont - 2))}px` : `${finalFont}px`,
-																			fontWeight: key.fontWeight ?? mergedKeyStyle.fontWeight ?? 500,
-																			letterSpacing: mergedKeyStyle.letterSpacing ? `${mergedKeyStyle.letterSpacing}px` : void 0,
-																			opacity: mergedKeyStyle.opacity ?? 1,
-																			border: mergedKeyStyle.borderWidth ? `${mergedKeyStyle.borderWidth}px solid ${mergedKeyStyle.borderColor || "rgba(255,255,255,0.2)"}` : keyShapePatch.borderOverride,
-																			backdropFilter: mergedKeyStyle.backdropBlurPx ? `blur(${mergedKeyStyle.backdropBlurPx}px)` : keyShapePatch.backdropFilterExtra,
-																			boxShadow: boxShadowParts.join(", "),
-																			textShadow: mergedKeyStyle.textShadowRadius > 0 ? `0 1px ${mergedKeyStyle.textShadowRadius}px ${mergedKeyStyle.textShadowColor}` : void 0,
-																			backgroundImage: resolvedBgImage,
-																			backgroundSize: keyShapePatch.backgroundSizeExtra,
-																			transform: transform3d || void 0,
-																			transitionDuration: `${effectiveFxTiming.animationDurationMs}ms`,
-																			...customCssForKey,
-																			...variantOverride?.stylePatch ?? {},
-																			borderRadius: keyShapePatch.borderRadius,
-																			...keyShapePatch.clipPath ? {
-																				clipPath: keyShapePatch.clipPath,
-																				border: "none"
-																			} : {}
-																		},
-																		children: [
-																			mergedKeyStyle.keyImageUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-																					src: mergedKeyStyle.keyImageUrl,
-																					alt: "",
-																					style: getKeyImageObjectStyle(mergedKeyStyle.keyImageScale),
-																					className: "w-full h-full pointer-events-none select-none"
-																				})
-																			}),
-																			key.role === "space" && state.effect.spacebarAquarium?.enabled && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SpacebarAquariumLayer, { config: state.effect.spacebarAquarium }),
-																			state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id && !(key.role === "space" && state.effect.spacebarAquarium?.enabled) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				"data-testid": "type-key-pond-layer",
-																				className: "absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-[2]",
-																				"aria-hidden": "true",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SpacebarAquariumLayer, {
-																					config: {
-																						...state.effect.spacebarAquarium,
-																						enabled: true,
-																						fishCount: 2
-																					},
-																					compact: true
-																				})
-																			}),
-																			keyShapePatch.polygonOutlinePoints && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("svg", {
-																				viewBox: "0 0 100 100",
-																				preserveAspectRatio: "none",
-																				className: "absolute inset-0 w-full h-full pointer-events-none z-[1]",
-																				"aria-hidden": "true",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polygon", {
-																					points: keyShapePatch.polygonOutlinePoints,
-																					fill: "none",
-																					stroke: keyShapePatch.polygonOutlineStroke || "rgba(148,163,184,0.65)",
-																					strokeWidth: Math.max(1.2, mergedKeyStyle.borderWidth || 1.4),
-																					vectorEffect: "non-scaling-stroke",
-																					strokeLinejoin: "round"
-																				})
-																			}),
-																			keyPressFx !== "none" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(keyPressFx === "mech_glow" || keyPressFx === "neon_glow") && pressWaveOrigin && Math.abs(rIdx - pressWaveOrigin.rowIdx) <= 1 && Math.abs(keyIdx - pressWaveOrigin.keyIdx) <= 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute inset-0 pointer-events-none rounded-[inherit] transition-opacity z-20",
-																				style: {
-																					border: rIdx === pressWaveOrigin.rowIdx && keyIdx === pressWaveOrigin.keyIdx ? `2.5px solid ${fxAccentColor}` : `1.5px solid ${fxAccentColor}88`,
-																					boxShadow: rIdx === pressWaveOrigin.rowIdx && keyIdx === pressWaveOrigin.keyIdx ? `0 0 ${Math.round(18 * fxGlow01)}px ${fxAccentColor}, inset 0 0 10px ${fxAccentColor}77` : `0 0 ${Math.round(9 * fxGlow01)}px ${fxAccentColor}66`
-																				}
-																			}), isPressed && keyPressFx === "glow" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute inset-0 opacity-40 pointer-events-none rounded-[inherit] z-20",
-																				style: { backgroundColor: fxAccentColor }
-																			})] }),
-																			state.settings.keyHintsVisible !== false && (key.doublePress || key.longPressOutput) && key.role === "char" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute top-0.5 right-1 text-[9px] opacity-55 leading-none pointer-events-none",
-																				children: key.doublePress || key.longPressOutput
-																			}),
-																			selectionMode && (key.tapAction === "Toggle selection" || key.iconName === "toggle_sel" || key.role === "action" && key.longPressAction === "Toggle selection") && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				"data-testid": "toggle-sel-active-dot",
-																				"aria-label": "Selection active",
-																				className: "absolute top-1 right-1 w-1.5 h-1.5 rounded-full pointer-events-none z-20 ring-1 ring-white/90",
-																				style: {
-																					backgroundColor: activeTheme.accentColor || "#10b981",
-																					boxShadow: `0 0 4px ${activeTheme.accentColor || "#10b981"}`
-																				}
-																			}),
-																			key.role === "space" && state.settings.showLayoutIndicator !== false && isBengaliIndicatorLayout(activeLayout) && (() => {
-																				const dotColor = resolveLayoutIndicatorColor(activeLayout, state.settings.layoutIndicatorColors, state.layouts);
-																				return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																					"data-testid": "spacebar-layout-indicator-dot",
-																					"aria-label": `${activeLayout.name} active indicator`,
-																					className: "absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full pointer-events-none z-20 ring-1 ring-white/90",
-																					style: {
-																						backgroundColor: dotColor,
-																						boxShadow: `0 0 4px ${dotColor}`
-																					}
-																				});
-																			})(),
-																			hasAnyKeyGesture(key) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute bottom-0.5 right-1 w-1 h-1 rounded-full opacity-55 pointer-events-none",
-																				style: { backgroundColor: activeTheme.accentColor },
-																				"aria-hidden": "true"
-																			}),
-																			variantOverride?.stickerVariant && variantOverride?.stickerRole ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-																				className: "relative z-10 flex items-center justify-center w-full h-full pointer-events-none",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(SchemeMotifStickerSvg, {
-																					variant: variantOverride.stickerVariant,
-																					role: variantOverride.stickerRole,
-																					className: variantOverride.stickerVariant === "nature_dewdrop_crystal" && variantOverride.stickerRole === "space" ? "w-full h-full" : variantOverride.stickerRole === "space" ? "w-16 h-7" : "w-8 h-8"
-																				})
-																			}) : variantOverride?.isNeonSpacebar ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "relative z-10 w-12 h-[2px] rounded-full bg-white/30 block pointer-events-none",
-																				"aria-hidden": "true"
-																			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [(key.iconName || key.iconData || key.iconStyleId) && key.iconScale === "full_cover" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																				className: "absolute inset-0 z-[5] w-full h-full flex items-center justify-center pointer-events-none overflow-hidden",
-																				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyIconRenderer, {
-																					iconFormat: key.iconFormat,
-																					iconStyleId: key.iconStyleId,
-																					iconName: key.iconName,
-																					iconData: key.iconData,
-																					iconScale: key.iconScale,
-																					iconSizeScale: key.iconSizeScale,
-																					iconOffsetX: key.iconOffsetX,
-																					iconOffsetY: key.iconOffsetY,
-																					iconAlpha: key.iconAlpha,
-																					className: "w-full h-full"
-																				})
-																			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-																				className: "relative z-10 flex items-center justify-center gap-1 truncate px-0.5 leading-none",
-																				children: [(key.iconName || key.iconData || key.iconStyleId) && key.iconScale !== "full_cover" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyIconRenderer, {
-																					iconFormat: key.iconFormat,
-																					iconStyleId: key.iconStyleId,
-																					iconName: key.iconName,
-																					iconData: key.iconData,
-																					iconScale: key.iconScale,
-																					iconSizeScale: key.iconSizeScale,
-																					iconOffsetX: key.iconOffsetX,
-																					iconOffsetY: key.iconOffsetY,
-																					iconAlpha: key.iconAlpha,
-																					className: "w-4 h-4 shrink-0"
-																				}), key.role === "lang" && !key.iconName && !key.iconData ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Globe, { className: "w-4 h-4 mx-auto" }) : (shiftOnce || capsLock) && (key.shiftLabel || key.shiftOutput) && key.role === "char" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: key.shiftLabel || key.shiftOutput }) : key.label ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-																					className: `truncate ${key.role === "space" && state.effect.spacebarAquarium?.enabled || state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] font-bold" : ""}`,
-																					style: key.role === "space" && state.effect.spacebarAquarium?.enabled || state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id ? { color: getSpacebarAquariumPreset(state.effect.spacebarAquarium?.variant).textColor } : void 0,
-																					children: key.label
-																				}) : null]
-																			})] })
-																		]
-																	}),
-																	keyPressFx !== "none" && isBursting && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(KeyPressBurstOverlay, {
-																		effect: keyPressFx,
-																		nonce: burstKeyState?.nonce ?? 0,
-																		accentColor: fxAccentColor,
-																		useCustomColor: Boolean(state.effect.effectUseCustomColor),
-																		glow01: fxGlow01,
-																		sizeScale: fxSizeScale,
-																		particleCount: fxParticleCount,
-																		borderRadius: keyShapePatch.borderRadius
-																	})
-																]
-															}, key.id);
-														})
-													}, row.id);
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													onPointerDown: (e) => startFloatingInteraction("resize-corner", e),
+													className: "w-10 h-full flex items-center justify-end cursor-nwse-resize touch-none text-[11px] text-teal-300 font-bold",
+													title: "পাশ ও লম্বায় সাইজ পরিবর্তন করুন",
+													children: "⤢"
 												})
 											]
 										})
-									]
-								}),
-								state.settings.floatingMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										onPointerDown: (e) => startFloatingInteraction("resize-left", e),
-										className: "absolute top-6 bottom-5 left-0 w-2 cursor-ew-resize z-30 touch-none hover:bg-teal-400/35",
-										title: "Drag to resize width"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										onPointerDown: (e) => startFloatingInteraction("resize-right", e),
-										className: "absolute top-6 bottom-5 right-0 w-2 cursor-ew-resize z-30 touch-none hover:bg-teal-400/35",
-										title: "Drag to resize width"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "relative z-20 h-5 px-2 bg-slate-950/70 flex items-center justify-between border-t border-white/10",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												onPointerDown: (e) => startFloatingInteraction("resize-bottom", e),
-												className: "w-12 h-full flex items-center justify-start cursor-ns-resize touch-none text-[10px] text-slate-300",
-												title: "লম্বায় ছোট-বড় করুন",
-												children: "↕ H"
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												onPointerDown: (e) => startFloatingInteraction("move", e),
-												className: "flex-1 h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none",
-												title: "ড্র্যাগ করে সরান",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-10 h-1 rounded-full bg-white/45 block" })
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-												onPointerDown: (e) => startFloatingInteraction("resize-corner", e),
-												className: "w-10 h-full flex items-center justify-end cursor-nwse-resize touch-none text-[11px] text-teal-300 font-bold",
-												title: "পাশ ও লম্বায় সাইজ পরিবর্তন করুন",
-												children: "⤢"
-											})
-										]
-									})
-								] })
-							]
-						});
-					})()
-				})] });
+									] })
+								]
+							});
+						})()
+					})
+				] });
 			})()] }),
 			!imeOnlyMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 border-t border-slate-100",
@@ -70457,7 +70713,6 @@ var EffectTab = (0, import_react.memo)(({ state, activePreviewLayoutId, onSelect
 	});
 });
 // src/components/ui/ThematicLongPressActionPicker.tsx
-var import_react_dom = require_react_dom();
 var LP_GROUP_STYLE = {
 	Basic: {
 		pill: "bg-slate-200 text-slate-800 border-slate-300",
@@ -70573,6 +70828,21 @@ var ThematicLongPressActionPicker = import_react.memo(({ value, onChange, compac
 		}), document.body)]
 	});
 });
+// src/utils/banglishPanelLayout.ts
+var LAYOUT_BACKUP_FOLDER = "backup/layout";
+var THEME_BACKUP_FOLDER = "backup/theme";
+function normalizeTalGolBackupFolder(raw, fallback = "backup") {
+	const trimmed = (raw ?? "").trim().replace(/\\/g, "/");
+	if (!trimmed) return fallback;
+	const withoutPrefix = trimmed.replace(/^talgol\//i, "").replace(/^\/+|\/+$/g, "");
+	if (!withoutPrefix) return fallback;
+	if (/^layout(\/.*)?$/i.test(withoutPrefix)) return LAYOUT_BACKUP_FOLDER;
+	if (/^theme(\/.*)?$/i.test(withoutPrefix)) return THEME_BACKUP_FOLDER;
+	return withoutPrefix;
+}
+function formatTalGolDisplayPath(raw, fallback = "backup") {
+	return `TalGol/${normalizeTalGolBackupFolder(raw, fallback)}/`;
+}
 // src/components/tabs/LayoutEditorStudioTab.tsx
 var DEFAULT_BN_CONSONANTS = "কখগঘঙচছজঝঞটঠডঢণতথদধনপফবভমযরলশষসহড়ঢ়য়ৎংঃঁ";
 var DEFAULT_BN_VOWELS = "অআইঈউঊঋএঐওঔ";

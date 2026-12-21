@@ -1,7 +1,9 @@
 import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUp,
   ArrowUpDown,
+  BookOpen,
   Calculator,
   Check,
   ChevronDown,
@@ -170,21 +172,17 @@ import {
   KeyboardSceneOverlay,
 } from './KeyboardSceneOverlay';
 import { extractTrailingWordCandidate } from '../utils/userDictionary';
-import {
-  BANGLISH_PANEL_TOP_DEFAULT_IME_PX,
-  BANGLISH_PANEL_TOP_DEFAULT_PREVIEW_PX,
-  clampBanglishPanelPosition,
-  computeDefaultTopPanelPosition,
-} from '../utils/banglishPanelLayout';
 import { transliterateBanglishToBengali } from '../utils/banglishTransliterator';
 import {
   addUserBanglishWord,
   addUserDictionaryWord,
+  getSuggestionWordRank,
   isBanglishWordInDictionarySync,
   isWordInDictionarySync,
   onSuggestionDbReady,
   preloadSuggestionDatabases,
   queryWordSuggestionsSync,
+  saveOrIncreaseSuggestionRank,
   SuggestionLang,
 } from '../utils/wordSuggestionEngine';
 import {
@@ -635,21 +633,26 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const banglishPanelBnInputRef = useRef<HTMLInputElement | null>(null);
   const banglishPanelEnInputRef = useRef<HTMLInputElement | null>(null);
   const banglishPanelRef = useRef<HTMLDivElement | null>(null);
-  const [banglishPanelPos, setBanglishPanelPos] = useState<{
-    x: number;
-    y: number;
-    width: number;
+  const [pendingRankBoost, setPendingRankBoost] = useState<{
+    word: string;
+    query: string;
+    lang: SuggestionLang;
+    currentRank: number;
   } | null>(null);
-  const banglishPanelPosRef = useRef(banglishPanelPos);
-  banglishPanelPosRef.current = banglishPanelPos;
-  const banglishPanelDragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-  } | null>(null);
-  const wasBanglishDraftOpenRef = useRef(false);
+  const pendingRankBoostRef = useRef(pendingRankBoost);
+  pendingRankBoostRef.current = pendingRankBoost;
+  const rankBoostDialogRef = useRef<HTMLDivElement | null>(null);
+  const suggestionLongPressTimerRef = useRef<number | null>(null);
+  const suggestionLongPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suggestionLongPressTriggeredRef = useRef(false);
+  const clearSuggestionLongPressTimer = useCallback(() => {
+    if (suggestionLongPressTimerRef.current !== null) {
+      window.clearTimeout(suggestionLongPressTimerRef.current);
+      suggestionLongPressTimerRef.current = null;
+    }
+    suggestionLongPressStartRef.current = null;
+  }, []);
+  useEffect(() => clearSuggestionLongPressTimer, [clearSuggestionLongPressTimer]);
   const resolvedLayoutLangRef = useRef<'bn' | 'en'>('en');
   const [melodyPulse, setMelodyPulse] = useState<{ count: number; nonce: number } | null>(null);
   const melodyPulseTimerRef = useRef<number | null>(null);
@@ -3972,68 +3975,30 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   }, [imeOnlyMode]);
 
   useEffect(() => {
-    const isOpen = Boolean(banglishAddDraft);
-    if (isOpen && !wasBanglishDraftOpenRef.current) {
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-      setBanglishPanelPos(
-        computeDefaultTopPanelPosition({
-          viewportWidth: vw,
-          viewportHeight: vh,
-          panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
-          topOffsetPx: imeOnlyMode
-            ? BANGLISH_PANEL_TOP_DEFAULT_IME_PX
-            : BANGLISH_PANEL_TOP_DEFAULT_PREVIEW_PX,
-        })
-      );
-    } else if (!isOpen && wasBanglishDraftOpenRef.current) {
-      banglishPanelDragRef.current = null;
-      setBanglishPanelPos(null);
-    }
-    wasBanglishDraftOpenRef.current = isOpen;
-  }, [banglishAddDraft, imeOnlyMode]);
-
-  useEffect(() => {
-    if (!banglishAddDraft || typeof window === 'undefined') return;
-    const onResizeClamp = () => {
-      const panelEl = banglishPanelRef.current;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      setBanglishPanelPos((prev) => {
-        if (!prev) {
-          return computeDefaultTopPanelPosition({
-            viewportWidth: vw,
-            viewportHeight: vh,
-            panelHeight: panelEl?.offsetHeight ?? 148,
-            topOffsetPx: imeOnlyMode
-              ? BANGLISH_PANEL_TOP_DEFAULT_IME_PX
-              : BANGLISH_PANEL_TOP_DEFAULT_PREVIEW_PX,
-          });
-        }
-        const width = Math.min(prev.width, Math.max(240, vw - 20));
-        const clamped = clampBanglishPanelPosition({
-          x: prev.x,
-          y: prev.y,
-          panelWidth: width,
-          panelHeight: panelEl?.offsetHeight ?? 148,
-          viewportWidth: vw,
-          viewportHeight: vh,
-        });
-        if (clamped.x === prev.x && clamped.y === prev.y && width === prev.width) return prev;
-        return { x: clamped.x, y: clamped.y, width };
-      });
+    if ((!banglishAddDraft && !pendingRankBoost) || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (pendingRankBoostRef.current) setPendingRankBoost(null);
+        else if (banglishAddDraftRef.current) setBanglishAddDraft(null);
+      }
     };
-    window.addEventListener('resize', onResizeClamp);
-    return () => window.removeEventListener('resize', onResizeClamp);
-  }, [banglishAddDraft, imeOnlyMode]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [banglishAddDraft, pendingRankBoost]);
 
   const syncFloatingToAndroid = useCallback(() => {
     if (!imeOnlyMode) return;
     const conn = getNativeImeConnection();
     if (!conn) return;
     const box = keyboardBoxRef.current;
-    const panel = banglishPanelRef.current;
-    const panelOpen = Boolean(banglishAddDraftRef.current) && !keyboardHidden;
+    const panel = banglishAddDraftRef.current
+      ? banglishPanelRef.current
+      : pendingRankBoostRef.current
+      ? rankBoostDialogRef.current
+      : null;
+    const panelOpen =
+      (Boolean(banglishAddDraftRef.current) || Boolean(pendingRankBoostRef.current)) &&
+      !keyboardHidden;
 
     if (panelOpen && conn.setDockedPanelOverlayBounds && box) {
       const kbRect = box.getBoundingClientRect();
@@ -4102,7 +4067,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     const onResize = () => requestAnimationFrame(() => syncFloatingToAndroid());
     window.addEventListener('resize', onResize);
     const box = keyboardBoxRef.current;
-    const panel = banglishPanelRef.current;
+    const panel = banglishAddDraftRef.current
+      ? banglishPanelRef.current
+      : pendingRankBoostRef.current
+      ? rankBoostDialogRef.current
+      : null;
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
@@ -4121,7 +4090,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     syncFloatingToAndroid,
     floatingRect,
     banglishAddDraft,
-    banglishPanelPos,
+    pendingRankBoost,
     activeLayout.id,
     effectiveSize,
     state.settings.showSuggestionBar,
@@ -4673,250 +4642,341 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             </div>
           )}
           {(() => {
-            const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-            const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-            const activePanelPos =
-              banglishPanelPos ??
-              computeDefaultTopPanelPosition({
-                viewportWidth: vw,
-                viewportHeight: vh,
-                panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
-                topOffsetPx: imeOnlyMode
-                  ? BANGLISH_PANEL_TOP_DEFAULT_IME_PX
-                  : BANGLISH_PANEL_TOP_DEFAULT_PREVIEW_PX,
-              });
+            const kbBottomOffset = imeOnlyMode
+              ? Math.max(260, (keyboardBoxRef.current?.offsetHeight ?? 316) + 12)
+              : 0;
 
-            const handlePanelDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
-              if ((e.target as HTMLElement).closest('button')) return;
-              e.stopPropagation();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              banglishPanelDragRef.current = {
-                pointerId: e.pointerId,
-                startX: e.clientX,
-                startY: e.clientY,
-                originX: activePanelPos.x,
-                originY: activePanelPos.y,
-              };
-            };
+            const banglishKbBottomOffset = (() => {
+              if (imeOnlyMode) return kbBottomOffset;
+              if (typeof window === 'undefined' || !keyboardBoxRef.current) return 0;
+              const kbRect = keyboardBoxRef.current.getBoundingClientRect();
+              if (kbRect.top <= 180 || kbRect.top >= window.innerHeight) return 0;
+              return Math.max(
+                0,
+                Math.min(window.innerHeight - kbRect.top + 8, window.innerHeight - 270)
+              );
+            })();
 
-            const handlePanelDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
-              const drag = banglishPanelDragRef.current;
-              if (!drag || drag.pointerId !== e.pointerId) return;
-              e.stopPropagation();
-              const dx = e.clientX - drag.startX;
-              const dy = e.clientY - drag.startY;
-              const panelEl = banglishPanelRef.current;
-              const panelW = panelEl?.offsetWidth ?? activePanelPos.width;
-              const panelH = panelEl?.offsetHeight ?? 148;
-              const next = clampBanglishPanelPosition({
-                x: drag.originX + dx,
-                y: drag.originY + dy,
-                panelWidth: panelW,
-                panelHeight: panelH,
-                viewportWidth: window.innerWidth,
-                viewportHeight: window.innerHeight,
-              });
-              setBanglishPanelPos({ x: next.x, y: next.y, width: activePanelPos.width });
-            };
-
-            const handlePanelDragEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-              const drag = banglishPanelDragRef.current;
-              if (!drag || drag.pointerId !== e.pointerId) return;
-              e.stopPropagation();
-              banglishPanelDragRef.current = null;
-              try {
-                e.currentTarget.releasePointerCapture(e.pointerId);
-              } catch {
-                // ignore
-              }
-            };
-
-            const banglishPanelNode = banglishAddDraft ? (
+            const banglishDialogNode = banglishAddDraft ? (
               <div
-                ref={banglishPanelRef}
-                role="dialog"
-                aria-label="Add to Banglish Dictionary"
-                data-testid="banglish-directory-panel"
+                onClick={() => setBanglishAddDraft(null)}
                 onPointerDown={(e) => e.stopPropagation()}
-                style={{
-                  position: 'fixed',
-                  left: `${activePanelPos.x}px`,
-                  top: `${activePanelPos.y}px`,
-                  width: `${activePanelPos.width}px`,
-                }}
-                className="z-[60] pointer-events-auto rounded-2xl bg-white border border-teal-300 shadow-[0_12px_32px_rgba(15,23,42,0.22)] p-3 space-y-2.5"
+                style={
+                  banglishKbBottomOffset > 0
+                    ? { paddingBottom: `${banglishKbBottomOffset}px`, paddingTop: '10px' }
+                    : undefined
+                }
+                className={`fixed inset-0 z-[120] flex items-center justify-center px-3.5 ${
+                  banglishKbBottomOffset > 0
+                    ? 'bg-slate-900/20 pointer-events-none'
+                    : 'bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto'
+                }`}
               >
                 <div
-                  data-testid="banglish-panel-drag-handle"
-                  onPointerDown={handlePanelDragStart}
-                  onPointerMove={handlePanelDragMove}
-                  onPointerUp={handlePanelDragEnd}
-                  onPointerCancel={handlePanelDragEnd}
-                  title="ড্র্যাগ করে যেকোনো স্থানে সরান"
-                  className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none pb-0.5 border-b border-slate-100"
+                  ref={banglishPanelRef}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Add to Banglish Dictionary"
+                  data-testid="banglish-directory-panel"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="pointer-events-auto w-full max-w-[340px] max-h-[calc(100vh-16px)] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <GripHorizontal className="w-4 h-4 text-teal-600 shrink-0" />
-                    <h3 className="text-xs font-bold text-slate-900 truncate">
-                      Banglish Directory Panel
-                    </h3>
-                    <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-1.5 py-0.5 shrink-0">
-                      {banglishPanelActiveField === 'bangla'
-                        ? 'Keyboard ▸ Bangla'
-                        : 'Keyboard ▸ Banglish'}
-                    </span>
+                  <div className="flex items-start justify-between gap-2 px-4 py-2.5 border-b border-slate-100 bg-gradient-to-r from-teal-50/80 to-white">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 leading-tight">
+                          Banglish Dictionary
+                        </h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                          নতুন Banglish ও Bangla শব্দ যোগ করুন
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Close Banglish dictionary dialog"
+                      onClick={() => setBanglishAddDraft(null)}
+                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Close Banglish directory panel"
-                    onClick={() => setBanglishAddDraft(null)}
-                    className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
 
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-                  <label className="block min-w-0">
-                    <span className="text-[10px] font-bold text-slate-700 block mb-0.5">
-                      Banglish Word
-                    </span>
-                    <input
-                      ref={banglishPanelEnInputRef}
-                      type="text"
-                      inputMode={imeOnlyMode ? 'none' : undefined}
-                      data-testid="banglish-panel-en-input"
-                      value={banglishAddDraft.banglish}
-                      onFocus={(e) => {
-                        setBanglishPanelActiveField('banglish');
-                        banglishPanelActiveFieldRef.current = 'banglish';
-                        banglishDraftCursorRef.current =
-                          e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                      }}
-                      onClick={(e) => {
-                        setBanglishPanelActiveField('banglish');
-                        banglishPanelActiveFieldRef.current = 'banglish';
-                        banglishDraftCursorRef.current =
-                          e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                      }}
-                      onSelect={(e) => {
-                        if (isProgrammaticSelectionRef.current) return;
-                        if (banglishPanelActiveFieldRef.current === 'banglish') {
+                  <div className="px-4 py-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        ইনপুট বক্সে ট্যাপ করে লিখুন
+                      </span>
+                      <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-2 py-0.5 shrink-0">
+                        {banglishPanelActiveField === 'bangla'
+                          ? 'Keyboard ▸ Bangla'
+                          : 'Keyboard ▸ Banglish'}
+                      </span>
+                    </div>
+
+                    <label className="block">
+                      <span className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Banglish Word
+                      </span>
+                      <input
+                        ref={banglishPanelEnInputRef}
+                        type="text"
+                        inputMode={imeOnlyMode ? 'none' : undefined}
+                        data-testid="banglish-panel-en-input"
+                        value={banglishAddDraft.banglish}
+                        onFocus={(e) => {
+                          setBanglishPanelActiveField('banglish');
+                          banglishPanelActiveFieldRef.current = 'banglish';
                           banglishDraftCursorRef.current =
-                            e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-                        }
-                      }}
-                      onChange={(e) => {
-                        const nextVal = e.target.value;
-                        const nextCaret = e.target.selectionStart ?? nextVal.length;
-                        banglishPanelActiveFieldRef.current = 'banglish';
-                        banglishDraftCursorRef.current = nextCaret;
-                        setBanglishAddDraft((curr) =>
-                          curr ? { ...curr, banglish: nextVal } : curr
-                        );
-                      }}
-                      placeholder="kokhonoi"
-                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none ${
-                        banglishPanelActiveField === 'banglish'
-                          ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
-                          : 'border-slate-300 bg-slate-50'
-                      }`}
-                    />
-                  </label>
-
-                  <span
-                    aria-hidden="true"
-                    className="pb-1.5 text-base font-bold text-teal-600 select-none"
-                  >
-                    ➽
-                  </span>
-
-                  <label className="block min-w-0">
-                    <span className="text-[10px] font-bold text-slate-700 block mb-0.5">
-                      Bangla Word
-                    </span>
-                    <input
-                      ref={banglishPanelBnInputRef}
-                      type="text"
-                      inputMode={imeOnlyMode ? 'none' : undefined}
-                      data-testid="banglish-panel-bn-input"
-                      value={banglishAddDraft.bangla}
-                      onFocus={(e) => {
-                        setBanglishPanelActiveField('bangla');
-                        banglishPanelActiveFieldRef.current = 'bangla';
-                        banglishDraftCursorRef.current =
-                          e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                      }}
-                      onClick={(e) => {
-                        setBanglishPanelActiveField('bangla');
-                        banglishPanelActiveFieldRef.current = 'bangla';
-                        banglishDraftCursorRef.current =
-                          e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                      }}
-                      onSelect={(e) => {
-                        if (isProgrammaticSelectionRef.current) return;
-                        if (banglishPanelActiveFieldRef.current === 'bangla') {
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onClick={(e) => {
+                          setBanglishPanelActiveField('banglish');
+                          banglishPanelActiveFieldRef.current = 'banglish';
                           banglishDraftCursorRef.current =
-                            e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-                        }
-                      }}
-                      onChange={(e) => {
-                        const nextVal = e.target.value;
-                        const nextCaret = e.target.selectionStart ?? nextVal.length;
-                        banglishPanelActiveFieldRef.current = 'bangla';
-                        banglishDraftCursorRef.current = nextCaret;
-                        setBanglishAddDraft((curr) =>
-                          curr ? { ...curr, bangla: nextVal } : curr
-                        );
-                      }}
-                      placeholder="এই কীবোর্ড দিয়ে বাংলা লিখুন"
-                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-bold text-teal-950 focus:outline-none ${
-                        banglishPanelActiveField === 'bangla'
-                          ? 'border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25'
-                          : 'border-teal-300 bg-teal-50/50'
-                      }`}
-                    />
-                  </label>
-                </div>
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onSelect={(e) => {
+                          if (isProgrammaticSelectionRef.current) return;
+                          if (banglishPanelActiveFieldRef.current === 'banglish') {
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                          }
+                        }}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const nextCaret = e.target.selectionStart ?? nextVal.length;
+                          banglishPanelActiveFieldRef.current = 'banglish';
+                          banglishDraftCursorRef.current = nextCaret;
+                          setBanglishAddDraft((curr) =>
+                            curr ? { ...curr, banglish: nextVal } : curr
+                          );
+                        }}
+                        placeholder="e.g. kokhonoi"
+                        className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none transition-colors ${
+                          banglishPanelActiveField === 'banglish'
+                            ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
+                            : 'border-slate-300 bg-slate-50'
+                        }`}
+                      />
+                    </label>
 
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    data-testid="banglish-panel-cancel-btn"
-                    onClick={() => setBanglishAddDraft(null)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="banglish-panel-add-btn"
-                    disabled={
-                      !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim()
-                    }
-                    onClick={() => {
-                      const en = banglishAddDraft.banglish.trim();
-                      const bn = banglishAddDraft.bangla.trim();
-                      if (!en || !bn) return;
-                      const added = addUserBanglishWord(en, bn);
-                      setBanglishAddDraft(null);
-                      if (added) {
-                        showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
-                      } else {
-                        showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
+                    <label className="block">
+                      <span className="text-[11px] font-bold text-slate-700 block mb-1">
+                        Bangla Word
+                      </span>
+                      <input
+                        ref={banglishPanelBnInputRef}
+                        type="text"
+                        inputMode={imeOnlyMode ? 'none' : undefined}
+                        data-testid="banglish-panel-bn-input"
+                        value={banglishAddDraft.bangla}
+                        onFocus={(e) => {
+                          setBanglishPanelActiveField('bangla');
+                          banglishPanelActiveFieldRef.current = 'bangla';
+                          banglishDraftCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onClick={(e) => {
+                          setBanglishPanelActiveField('bangla');
+                          banglishPanelActiveFieldRef.current = 'bangla';
+                          banglishDraftCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onSelect={(e) => {
+                          if (isProgrammaticSelectionRef.current) return;
+                          if (banglishPanelActiveFieldRef.current === 'bangla') {
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                          }
+                        }}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const nextCaret = e.target.selectionStart ?? nextVal.length;
+                          banglishPanelActiveFieldRef.current = 'bangla';
+                          banglishDraftCursorRef.current = nextCaret;
+                          setBanglishAddDraft((curr) =>
+                            curr ? { ...curr, bangla: nextVal } : curr
+                          );
+                        }}
+                        placeholder="এই কীবোর্ড দিয়ে বাংলা লিখুন"
+                        className={`w-full rounded-xl border px-3 py-2 text-sm font-bold text-teal-950 focus:outline-none transition-colors ${
+                          banglishPanelActiveField === 'bangla'
+                            ? 'border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25'
+                            : 'border-teal-300 bg-teal-50/50'
+                        }`}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-slate-100 bg-slate-50/70">
+                    <button
+                      type="button"
+                      data-testid="banglish-panel-cancel-btn"
+                      onClick={() => setBanglishAddDraft(null)}
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="banglish-panel-add-btn"
+                      disabled={
+                        !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim()
                       }
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-xs"
-                  >
-                    Add
-                  </button>
+                      onClick={() => {
+                        const en = banglishAddDraft.banglish.trim();
+                        const bn = banglishAddDraft.bangla.trim();
+                        if (!en || !bn) return;
+                        const added = addUserBanglishWord(en, bn);
+                        setBanglishAddDraft(null);
+                        if (added) {
+                          showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
+                        } else {
+                          showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null;
+
+            const rankBoostDialogNode = pendingRankBoost ? (
+              <div
+                onClick={() => setPendingRankBoost(null)}
+                onPointerDown={(e) => e.stopPropagation()}
+                style={
+                  imeOnlyMode
+                    ? { paddingBottom: `${kbBottomOffset}px`, paddingTop: '12px' }
+                    : undefined
+                }
+                className={`fixed inset-0 z-[125] flex items-center justify-center px-3.5 ${
+                  imeOnlyMode
+                    ? 'bg-slate-900/35 pointer-events-none'
+                    : 'bg-slate-900/45 backdrop-blur-[2px] pointer-events-auto'
+                }`}
+              >
+                <div
+                  ref={rankBoostDialogRef}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Save or increase suggestion rank"
+                  data-testid="rank-boost-dialog"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="pointer-events-auto w-full max-w-[330px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+                >
+                  <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/80 to-white">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 leading-tight">
+                          Save or Increase Rank
+                        </h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                          {pendingRankBoost.lang === 'banglish'
+                            ? 'Banglish suggestion priority'
+                            : pendingRankBoost.lang === 'bn'
+                            ? 'বাংলা suggestion priority'
+                            : 'English suggestion priority'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Close rank dialog"
+                      onClick={() => setPendingRankBoost(null)}
+                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="px-4 py-3.5 space-y-2.5">
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2.5">
+                      {pendingRankBoost.query ? (
+                        <>
+                          <span className="text-xs font-semibold text-slate-600 truncate max-w-[110px]">
+                            {pendingRankBoost.query}
+                          </span>
+                          <span className="text-indigo-500 font-bold text-sm shrink-0">➽</span>
+                        </>
+                      ) : null}
+                      <span
+                        data-testid="rank-boost-target-word"
+                        className="text-base font-extrabold text-indigo-950 truncate"
+                      >
+                        {pendingRankBoost.word}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                      <span>
+                        {pendingRankBoost.query
+                          ? `"${pendingRankBoost.query}" লিখলে এই শব্দটি সবার আগে আসবে।`
+                          : 'এই শব্দটি suggestion bar-এ সবার আগে আসবে।'}
+                      </span>
+                      {pendingRankBoost.currentRank > 0 && (
+                        <span className="shrink-0 font-mono-tabular font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md px-1.5 py-0.5">
+                          #{pendingRankBoost.currentRank}→{pendingRankBoost.currentRank + 1}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50/70">
+                    <button
+                      type="button"
+                      data-testid="rank-boost-cancel-btn"
+                      onClick={() => setPendingRankBoost(null)}
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="rank-boost-confirm-btn"
+                      onClick={() => {
+                        const target = pendingRankBoost;
+                        setPendingRankBoost(null);
+                        const res = saveOrIncreaseSuggestionRank(
+                          target.lang,
+                          target.query,
+                          target.word
+                        );
+                        showToast(
+                          target.query
+                            ? `"${target.query} ➽ ${target.word}" সেভ হয়েছে (Rank ${res.rank}) — এখন সবার আগে আসবে`
+                            : `"${target.word}" এর rank বেড়েছে (${res.rank})`
+                        );
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
+                    >
+                      Save or Increase Rank
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : null;
 
             return (
           <>
-          {banglishPanelNode}
+          {typeof document !== 'undefined' && banglishDialogNode
+            ? createPortal(banglishDialogNode, document.body)
+            : banglishDialogNode}
+          {typeof document !== 'undefined' && rankBoostDialogNode
+            ? createPortal(rankBoostDialogNode, document.body)
+            : rankBoostDialogNode}
           <div
             ref={stageRef}
             className={
@@ -6292,6 +6352,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           const target = pendingAddWord;
                           setPendingAddWord(null);
                           if (target.lang === 'banglish') {
+                            setPendingRankBoost(null);
                             setBanglishPanelActiveField('bangla');
                             banglishPanelActiveFieldRef.current = 'bangla';
                             banglishDraftCursorRef.current = 0;
@@ -6967,7 +7028,59 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           )}
                           <button
                             type="button"
+                            data-testid="suggestion-chip"
+                            data-word={word}
+                            onContextMenu={(e) => e.preventDefault()}
+                            onPointerDown={(e) => {
+                              if (e.button !== 0 && e.pointerType === 'mouse') return;
+                              suggestionLongPressTriggeredRef.current = false;
+                              clearSuggestionLongPressTimer();
+                              suggestionLongPressStartRef.current = { x: e.clientX, y: e.clientY };
+                              const pressedWord = word;
+                              const pressedQuery = currentTypedWord;
+                              const pressedLang = suggestionQueryLang;
+                              suggestionLongPressTimerRef.current = window.setTimeout(() => {
+                                suggestionLongPressTriggeredRef.current = true;
+                                suggestionLongPressTimerRef.current = null;
+                                suggestionLongPressStartRef.current = null;
+                                if (state.settings.hapticFeedback && typeof navigator !== 'undefined' && navigator.vibrate) {
+                                  try {
+                                    navigator.vibrate(18);
+                                  } catch {
+                                    // ignore
+                                  }
+                                }
+                                setBanglishAddDraft(null);
+                                setPendingRankBoost({
+                                  word: pressedWord,
+                                  query: pressedQuery,
+                                  lang: pressedLang,
+                                  currentRank: getSuggestionWordRank(
+                                    pressedLang,
+                                    pressedQuery,
+                                    pressedWord
+                                  ),
+                                });
+                              }, 480);
+                            }}
+                            onPointerMove={(e) => {
+                              const start = suggestionLongPressStartRef.current;
+                              if (!start) return;
+                              if (
+                                Math.abs(e.clientX - start.x) > 10 ||
+                                Math.abs(e.clientY - start.y) > 10
+                              ) {
+                                clearSuggestionLongPressTimer();
+                              }
+                            }}
+                            onPointerUp={clearSuggestionLongPressTimer}
+                            onPointerCancel={clearSuggestionLongPressTimer}
+                            onPointerLeave={clearSuggestionLongPressTimer}
                             onClick={() => {
+                              if (suggestionLongPressTriggeredRef.current) {
+                                suggestionLongPressTriggeredRef.current = false;
+                                return;
+                              }
                               clearPendingAddWord();
                               if (effectiveSound.enabled && effectiveSound.suggestionSoundId) {
                                 playBuiltInSound('pop', effectiveSound.volume / 100);

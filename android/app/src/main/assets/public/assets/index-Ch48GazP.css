@@ -985,6 +985,10 @@
     z-index: 120;
   }
 
+  .z-\[125\] {
+    z-index: 125;
+  }
+
   .col-span-2 {
     grid-column: span 2 / span 2;
   }
@@ -1450,6 +1454,10 @@
     max-height: 90vh;
   }
 
+  .max-h-\[calc\(100vh-16px\)\] {
+    max-height: calc(100vh - 16px);
+  }
+
   .min-h-0 {
     min-height: 0;
   }
@@ -1738,6 +1746,10 @@
     max-width: 88%;
   }
 
+  .max-w-\[110px\] {
+    max-width: 110px;
+  }
+
   .max-w-\[140px\] {
     max-width: 140px;
   }
@@ -1752,6 +1764,14 @@
 
   .max-w-\[210px\] {
     max-width: 210px;
+  }
+
+  .max-w-\[330px\] {
+    max-width: 330px;
+  }
+
+  .max-w-\[340px\] {
+    max-width: 340px;
   }
 
   .max-w-\[390px\] {
@@ -5567,6 +5587,26 @@
     }
   }
 
+  .bg-slate-900\/20 {
+    background-color: #0f172b33;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-slate-900\/20 {
+      background-color: color-mix(in oklab, var(--color-slate-900) 20%, transparent);
+    }
+  }
+
+  .bg-slate-900\/35 {
+    background-color: #0f172b59;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .bg-slate-900\/35 {
+      background-color: color-mix(in oklab, var(--color-slate-900) 35%, transparent);
+    }
+  }
+
   .bg-slate-900\/45 {
     background-color: #0f172b73;
   }
@@ -6514,6 +6554,20 @@
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
+  .from-indigo-50\/80 {
+    --tw-gradient-from: #eef2ffcc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .from-indigo-50\/80 {
+      --tw-gradient-from: color-mix(in oklab, var(--color-indigo-50) 80%, transparent);
+    }
+  }
+
+  .from-indigo-50\/80 {
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
   .from-indigo-50\/90 {
     --tw-gradient-from: #eef2ffe6;
   }
@@ -6917,6 +6971,20 @@
 
   .from-teal-50 {
     --tw-gradient-from: var(--color-teal-50);
+    --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
+  }
+
+  .from-teal-50\/80 {
+    --tw-gradient-from: #f0fdfacc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .from-teal-50\/80 {
+      --tw-gradient-from: color-mix(in oklab, var(--color-teal-50) 80%, transparent);
+    }
+  }
+
+  .from-teal-50\/80 {
     --tw-gradient-stops: var(--tw-gradient-via-stops, var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position), var(--tw-gradient-to) var(--tw-gradient-to-position));
   }
 
