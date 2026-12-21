@@ -1,9 +1,9 @@
 import React, { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowRight,
   ArrowUp,
   ArrowUpDown,
-  BookOpen,
   Calculator,
   Check,
   ChevronDown,
@@ -522,6 +522,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const imeShadowRef = useRef(createShadowBuffer('', false));
 
   const readImeBeforeTextFast = useCallback((): string => {
+    if (banglishAddDraftRef.current) {
+      const field = banglishPanelActiveFieldRef.current;
+      const val = banglishAddDraftRef.current[field] ?? '';
+      return val.slice(0, Math.min(val.length, banglishDraftCursorRef.current));
+    }
     if (!imeOnlyMode) {
       return textRef.current.slice(0, cursorRef.current);
     }
@@ -4658,7 +4663,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               vh,
               kbTop,
               imeOnlyMode ? 6 : 8,
-              12
+              8
             );
 
             const banglishDialogNode = banglishAddDraft ? (
@@ -4668,183 +4673,168 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                 style={{
                   paddingTop: `${banglishPlacement.topPadding}px`,
                 }}
-                className="fixed inset-x-0 top-0 z-[120] flex items-start justify-center px-3.5 pointer-events-none"
+                className="fixed inset-x-0 top-0 z-[130] flex items-start justify-center px-2.5 sm:px-3 pointer-events-none"
               >
                 <div
                   ref={banglishPanelRef}
                   role="dialog"
                   aria-modal="true"
-                  aria-label="Add to Banglish Dictionary"
+                  aria-label="Banglish Dictionary"
                   data-testid="banglish-directory-panel"
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
                   style={{
-                    maxHeight: `${banglishPlacement.maxHeight}px`,
+                    maxHeight: `${Math.min(148, banglishPlacement.maxHeight)}px`,
                   }}
-                  className="pointer-events-auto w-full max-w-[340px] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
+                  className="pointer-events-auto w-full max-w-[368px] rounded-2xl bg-white/95 backdrop-blur-md border border-teal-400/80 shadow-[0_14px_34px_-10px_rgba(13,148,136,0.35)] overflow-hidden"
                 >
-                  <div className="flex items-start justify-between gap-2 px-4 py-2.5 border-b border-slate-100 bg-gradient-to-r from-teal-50/80 to-white">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                        <BookOpen className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 leading-tight">
-                          Banglish Dictionary
-                        </h3>
-                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                          নতুন Banglish ও Bangla শব্দ যোগ করুন
-                        </p>
-                      </div>
-                    </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-gradient-to-r from-teal-600 via-emerald-600 to-teal-500 text-white">
+                    <h3 className="text-[12px] font-bold tracking-wide leading-tight">
+                      Banglish Dictionary
+                    </h3>
                     <button
                       type="button"
                       aria-label="Close Banglish dictionary dialog"
                       onClick={() => setBanglishAddDraft(null)}
-                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                      className="w-5 h-5 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-3 h-3 stroke-[2.5]" />
                     </button>
                   </div>
 
-                  <div className="px-4 py-2.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        ইনপুট বক্সে ট্যাপ করে লিখুন
-                      </span>
-                      <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-2 py-0.5 shrink-0">
-                        {banglishPanelActiveField === 'bangla'
-                          ? 'Keyboard ▸ Bangla'
-                          : 'Keyboard ▸ Banglish'}
-                      </span>
+                  <div className="px-2.5 pt-2 pb-2.5 space-y-2 bg-gradient-to-b from-teal-50/35 to-white">
+                    <div className="flex items-end gap-1.5">
+                      <div className="flex-1 min-w-0">
+                        <span className="text-[10px] font-bold text-slate-600 block mb-0.5 truncate">
+                          Banglish word
+                        </span>
+                        <input
+                          ref={banglishPanelEnInputRef}
+                          type="text"
+                          inputMode={imeOnlyMode ? 'none' : undefined}
+                          data-testid="banglish-panel-en-input"
+                          value={banglishAddDraft.banglish}
+                          onFocus={(e) => {
+                            setBanglishPanelActiveField('banglish');
+                            banglishPanelActiveFieldRef.current = 'banglish';
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                          }}
+                          onClick={(e) => {
+                            setBanglishPanelActiveField('banglish');
+                            banglishPanelActiveFieldRef.current = 'banglish';
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                          }}
+                          onSelect={(e) => {
+                            if (isProgrammaticSelectionRef.current) return;
+                            if (banglishPanelActiveFieldRef.current === 'banglish') {
+                              banglishDraftCursorRef.current =
+                                e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                            }
+                          }}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            const nextCaret = e.target.selectionStart ?? nextVal.length;
+                            banglishPanelActiveFieldRef.current = 'banglish';
+                            banglishDraftCursorRef.current = nextCaret;
+                            setBanglishAddDraft((curr) =>
+                              curr ? { ...curr, banglish: nextVal } : curr
+                            );
+                          }}
+                          placeholder="e.g. gch"
+                          className={`w-full rounded-xl border px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none transition-all ${
+                            banglishPanelActiveField === 'banglish'
+                              ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
+                              : 'border-slate-300 bg-slate-50/80'
+                          }`}
+                        />
+                      </div>
+
+                      <div className="shrink-0 pb-1.5 text-teal-600">
+                        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <span className="text-[10px] font-bold text-slate-600 block mb-0.5 truncate">
+                          Bangla word
+                        </span>
+                        <input
+                          ref={banglishPanelBnInputRef}
+                          type="text"
+                          inputMode={imeOnlyMode ? 'none' : undefined}
+                          data-testid="banglish-panel-bn-input"
+                          value={banglishAddDraft.bangla}
+                          onFocus={(e) => {
+                            setBanglishPanelActiveField('bangla');
+                            banglishPanelActiveFieldRef.current = 'bangla';
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                          }}
+                          onClick={(e) => {
+                            setBanglishPanelActiveField('bangla');
+                            banglishPanelActiveFieldRef.current = 'bangla';
+                            banglishDraftCursorRef.current =
+                              e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                          }}
+                          onSelect={(e) => {
+                            if (isProgrammaticSelectionRef.current) return;
+                            if (banglishPanelActiveFieldRef.current === 'bangla') {
+                              banglishDraftCursorRef.current =
+                                e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                            }
+                          }}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            const nextCaret = e.target.selectionStart ?? nextVal.length;
+                            banglishPanelActiveFieldRef.current = 'bangla';
+                            banglishDraftCursorRef.current = nextCaret;
+                            setBanglishAddDraft((curr) =>
+                              curr ? { ...curr, bangla: nextVal } : curr
+                            );
+                          }}
+                          placeholder="বাংলা লিখুন"
+                          className={`w-full rounded-xl border px-2.5 py-1 text-xs font-bold text-teal-950 focus:outline-none transition-all ${
+                            banglishPanelActiveField === 'bangla'
+                              ? 'border-teal-600 bg-white ring-2 ring-teal-500/25'
+                              : 'border-teal-300 bg-teal-50/35'
+                          }`}
+                        />
+                      </div>
                     </div>
 
-                    <label className="block">
-                      <span className="text-[11px] font-bold text-slate-700 block mb-1">
-                        Banglish Word
-                      </span>
-                      <input
-                        ref={banglishPanelEnInputRef}
-                        type="text"
-                        inputMode={imeOnlyMode ? 'none' : undefined}
-                        data-testid="banglish-panel-en-input"
-                        value={banglishAddDraft.banglish}
-                        onFocus={(e) => {
-                          setBanglishPanelActiveField('banglish');
-                          banglishPanelActiveFieldRef.current = 'banglish';
-                          banglishDraftCursorRef.current =
-                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                        }}
-                        onClick={(e) => {
-                          setBanglishPanelActiveField('banglish');
-                          banglishPanelActiveFieldRef.current = 'banglish';
-                          banglishDraftCursorRef.current =
-                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                        }}
-                        onSelect={(e) => {
-                          if (isProgrammaticSelectionRef.current) return;
-                          if (banglishPanelActiveFieldRef.current === 'banglish') {
-                            banglishDraftCursorRef.current =
-                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-                          }
-                        }}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          const nextCaret = e.target.selectionStart ?? nextVal.length;
-                          banglishPanelActiveFieldRef.current = 'banglish';
-                          banglishDraftCursorRef.current = nextCaret;
-                          setBanglishAddDraft((curr) =>
-                            curr ? { ...curr, banglish: nextVal } : curr
-                          );
-                        }}
-                        placeholder="e.g. kokhonoi"
-                        className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none transition-colors ${
-                          banglishPanelActiveField === 'banglish'
-                            ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
-                            : 'border-slate-300 bg-slate-50'
-                        }`}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="text-[11px] font-bold text-slate-700 block mb-1">
-                        Bangla Word
-                      </span>
-                      <input
-                        ref={banglishPanelBnInputRef}
-                        type="text"
-                        inputMode={imeOnlyMode ? 'none' : undefined}
-                        data-testid="banglish-panel-bn-input"
-                        value={banglishAddDraft.bangla}
-                        onFocus={(e) => {
-                          setBanglishPanelActiveField('bangla');
-                          banglishPanelActiveFieldRef.current = 'bangla';
-                          banglishDraftCursorRef.current =
-                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                        }}
-                        onClick={(e) => {
-                          setBanglishPanelActiveField('bangla');
-                          banglishPanelActiveFieldRef.current = 'bangla';
-                          banglishDraftCursorRef.current =
-                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
-                        }}
-                        onSelect={(e) => {
-                          if (isProgrammaticSelectionRef.current) return;
-                          if (banglishPanelActiveFieldRef.current === 'bangla') {
-                            banglishDraftCursorRef.current =
-                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
-                          }
-                        }}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          const nextCaret = e.target.selectionStart ?? nextVal.length;
-                          banglishPanelActiveFieldRef.current = 'bangla';
-                          banglishDraftCursorRef.current = nextCaret;
-                          setBanglishAddDraft((curr) =>
-                            curr ? { ...curr, bangla: nextVal } : curr
-                          );
-                        }}
-                        placeholder="এই কীবোর্ড দিয়ে বাংলা লিখুন"
-                        className={`w-full rounded-xl border px-3 py-2 text-sm font-bold text-teal-950 focus:outline-none transition-colors ${
-                          banglishPanelActiveField === 'bangla'
-                            ? 'border-teal-600 bg-teal-50/40 ring-2 ring-teal-500/25'
-                            : 'border-teal-300 bg-teal-50/50'
-                        }`}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-slate-100 bg-slate-50/70">
-                    <button
-                      type="button"
-                      data-testid="banglish-panel-cancel-btn"
-                      onClick={() => setBanglishAddDraft(null)}
-                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="banglish-panel-add-btn"
-                      disabled={
-                        !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim()
-                      }
-                      onClick={() => {
-                        const en = banglishAddDraft.banglish.trim();
-                        const bn = banglishAddDraft.bangla.trim();
-                        if (!en || !bn) return;
-                        const added = addUserBanglishWord(en, bn);
-                        setBanglishAddDraft(null);
-                        if (added) {
-                          showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
-                        } else {
-                          showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="banglish-panel-cancel-btn"
+                        onClick={() => setBanglishAddDraft(null)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="banglish-panel-add-btn"
+                        disabled={
+                          !banglishAddDraft.banglish.trim() || !banglishAddDraft.bangla.trim()
                         }
-                      }}
-                      className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold transition-colors shadow-xs cursor-pointer"
-                    >
-                      Add
-                    </button>
+                        onClick={() => {
+                          const en = banglishAddDraft.banglish.trim();
+                          const bn = banglishAddDraft.bangla.trim();
+                          if (!en || !bn) return;
+                          const added = addUserBanglishWord(en, bn);
+                          setBanglishAddDraft(null);
+                          if (added) {
+                            showToast(`"${en} ➽ ${bn}" banglish database এ যুক্ত হয়েছে`);
+                          } else {
+                            showToast(`সঠিক Banglish ও Bangla শব্দ লিখুন`);
+                          }
+                        }}
+                        className="px-3.5 py-1 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-45 text-white text-[11px] font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+                      >
+                        Add
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

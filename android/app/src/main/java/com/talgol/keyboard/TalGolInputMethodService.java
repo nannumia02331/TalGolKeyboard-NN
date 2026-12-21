@@ -259,14 +259,44 @@ public class TalGolInputMethodService extends InputMethodService {
             overlayPanelRect.setEmpty();
             prevOverlayKbRect.setEmpty();
             prevOverlayPanelRect.setEmpty();
-            if (imeWebView != null && !floatingActive && currentDockedHeightPx > 0) {
-                ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
-                if (lp != null && lp.height != currentDockedHeightPx) {
-                    lp.height = currentDockedHeightPx;
-                    imeWebView.setLayoutParams(lp);
-                    imeWebView.requestLayout();
-                }
+            if (imeWebView != null && !floatingActive) {
+                int defaultDockedHeight = Math.round(350 * getResources().getDisplayMetrics().density);
+                int dockedHeight = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedHeight;
+                applyOverlayWindowExpansion(false, dockedHeight);
             }
+        }
+    }
+
+    private void applyOverlayWindowExpansion(boolean expanded, int dockedHeight) {
+        if (imeWebView == null) return;
+        if (getWindow() != null && getWindow().getWindow() != null) {
+            android.view.Window win = getWindow().getWindow();
+            android.view.WindowManager.LayoutParams wlp = win.getAttributes();
+            int targetWinH = expanded
+                    ? ViewGroup.LayoutParams.MATCH_PARENT
+                    : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (wlp != null && wlp.height != targetWinH) {
+                win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, targetWinH);
+            }
+        }
+        if (imeWebView.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) imeWebView.getParent();
+            ViewGroup.LayoutParams plp = parent.getLayoutParams();
+            int targetParentH = expanded
+                    ? ViewGroup.LayoutParams.MATCH_PARENT
+                    : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (plp != null && plp.height != targetParentH) {
+                plp.height = targetParentH;
+                parent.setLayoutParams(plp);
+                parent.requestLayout();
+            }
+        }
+        ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
+        int targetHeight = expanded ? ViewGroup.LayoutParams.MATCH_PARENT : dockedHeight;
+        if (lp != null && lp.height != targetHeight) {
+            lp.height = targetHeight;
+            imeWebView.setLayoutParams(lp);
+            imeWebView.requestLayout();
         }
     }
 
@@ -765,13 +795,7 @@ public class TalGolInputMethodService extends InputMethodService {
 
                 int defaultDockedHeight = Math.round(350 * getResources().getDisplayMetrics().density);
                 int dockedHeight = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedHeight;
-                ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
-                int targetHeight = (floating || overlayPanelActive) ? ViewGroup.LayoutParams.MATCH_PARENT : dockedHeight;
-
-                if (lp != null && lp.height != targetHeight) {
-                    lp.height = targetHeight;
-                    imeWebView.setLayoutParams(lp);
-                }
+                applyOverlayWindowExpansion(floating || overlayPanelActive, dockedHeight);
 
                 boolean boundsChanged = false;
                 if (floating && rightCss > leftCss && bottomCss > topCss) {
@@ -827,27 +851,22 @@ public class TalGolInputMethodService extends InputMethodService {
                 boolean modeChanged = (overlayPanelActive != active);
                 overlayPanelActive = active;
 
-                ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
                 int defaultDockedHeight = Math.round(350 * getResources().getDisplayMetrics().density);
                 int dockedHeight = currentDockedHeightPx > 0 ? currentDockedHeightPx : defaultDockedHeight;
-                int targetHeight = (active || floatingActive)
-                        ? ViewGroup.LayoutParams.MATCH_PARENT
-                        : dockedHeight;
-                if (lp != null && lp.height != targetHeight) {
-                    lp.height = targetHeight;
-                    imeWebView.setLayoutParams(lp);
-                }
+                applyOverlayWindowExpansion(active || floatingActive, dockedHeight);
 
                 boolean boundsChanged = false;
                 if (active) {
-                    int decorHeight = getResources().getDisplayMetrics().heightPixels;
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    int decorHeight = screenH;
                     if (getWindow() != null && getWindow().getWindow() != null) {
                         int h = getWindow().getWindow().getDecorView().getHeight();
                         if (h > 0) decorHeight = h;
                     }
+                    int expectedMinFullH = Math.max(decorHeight, Math.round(screenH * 0.65f));
                     // Skip computing rects from a stale pre-expansion docked WebView height;
                     // the OnLayoutChangeListener re-syncs exact bounds right after MATCH_PARENT applies.
-                    boolean expandingFromDocked = modeChanged && imeWebView.getHeight() < decorHeight - 24;
+                    boolean expandingFromDocked = imeWebView.getHeight() < expectedMinFullH - 24;
                     if (!expandingFromDocked) {
                         int[] loc = new int[2];
                         imeWebView.getLocationInWindow(loc);
