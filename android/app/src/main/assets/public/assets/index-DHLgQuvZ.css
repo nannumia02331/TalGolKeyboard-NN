@@ -211,7 +211,6 @@
     --color-purple-700: oklch(49.6% .265 301.924);
     --color-purple-800: oklch(43.8% .218 303.724);
     --color-purple-900: oklch(38.1% .176 304.987);
-    --color-purple-950: oklch(29.1% .149 302.717);
     --color-fuchsia-50: oklch(97.7% .017 320.058);
     --color-fuchsia-100: oklch(95.2% .037 318.852);
     --color-fuchsia-200: oklch(90.3% .076 319.62);
@@ -10375,6 +10374,11 @@
 
   .shadow-\[0_10px_28px_rgba\(30\,58\,138\,0\.22\)\] {
     --tw-shadow: 0 10px 28px var(--tw-shadow-color, #1e3a8a38);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .shadow-\[0_12px_32px_rgba\(15\,23\,42\,0\.22\)\] {
+    --tw-shadow: 0 12px 32px var(--tw-shadow-color, #0f172a38);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
 

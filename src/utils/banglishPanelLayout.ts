@@ -129,3 +129,77 @@ export function computeFloatingPanelPosition({
     unionBottom,
   };
 }
+
+export const BANGLISH_PANEL_TOP_DEFAULT_IME_PX = 48;
+export const BANGLISH_PANEL_TOP_DEFAULT_PREVIEW_PX = 16;
+export const BANGLISH_PANEL_SIDE_MARGIN_PX = 10;
+export const BANGLISH_PANEL_MAX_WIDTH_PX = 368;
+
+export interface TopPanelPositionInput {
+  viewportWidth: number;
+  viewportHeight: number;
+  panelWidth?: number;
+  panelHeight?: number;
+  topOffsetPx?: number;
+  sideMarginPx?: number;
+}
+
+export interface DraggablePanelCoords {
+  x: number;
+  y: number;
+  width: number;
+}
+
+export function computeDefaultTopPanelPosition({
+  viewportWidth,
+  viewportHeight,
+  panelWidth,
+  panelHeight = 148,
+  topOffsetPx = BANGLISH_PANEL_TOP_DEFAULT_IME_PX,
+  sideMarginPx = BANGLISH_PANEL_SIDE_MARGIN_PX,
+}: TopPanelPositionInput): DraggablePanelCoords {
+  const safeVW = Math.max(260, Math.round(viewportWidth));
+  const safeVH = Math.max(200, Math.round(viewportHeight));
+  const margin = Math.max(4, Math.round(sideMarginPx));
+  const maxWidth = Math.max(240, safeVW - margin * 2);
+  const width = Math.min(
+    maxWidth,
+    Math.max(240, Math.round(panelWidth ?? BANGLISH_PANEL_MAX_WIDTH_PX))
+  );
+  const x = Math.max(margin, Math.round((safeVW - width) / 2));
+  const maxTop = Math.max(8, safeVH - Math.max(96, Math.round(panelHeight)) - 8);
+  const y = Math.max(8, Math.min(maxTop, Math.round(topOffsetPx)));
+  return { x, y, width };
+}
+
+export interface ClampPanelPositionInput {
+  x: number;
+  y: number;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  marginPx?: number;
+}
+
+export function clampBanglishPanelPosition({
+  x,
+  y,
+  panelWidth,
+  panelHeight,
+  viewportWidth,
+  viewportHeight,
+  marginPx = 6,
+}: ClampPanelPositionInput): { x: number; y: number } {
+  const safeVW = Math.max(260, Math.round(viewportWidth));
+  const safeVH = Math.max(200, Math.round(viewportHeight));
+  const safeW = Math.max(120, Math.min(safeVW - marginPx * 2, Math.round(panelWidth)));
+  const safeH = Math.max(80, Math.min(safeVH - marginPx * 2, Math.round(panelHeight)));
+  const maxX = Math.max(marginPx, safeVW - safeW - marginPx);
+  const maxY = Math.max(marginPx, safeVH - safeH - marginPx);
+  return {
+    x: Math.max(marginPx, Math.min(maxX, Math.round(x))),
+    y: Math.max(marginPx, Math.min(maxY, Math.round(y))),
+  };
+}
+

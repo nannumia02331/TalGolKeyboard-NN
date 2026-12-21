@@ -63,6 +63,19 @@ export interface TalGolIMEConnectionBridge {
     viewportHeight: number
   ) => void;
   setDockedHeight?: (heightCss: number, viewportHeight: number) => void;
+  setDockedPanelOverlayBounds?: (
+    active: boolean,
+    kbLeftCss: number,
+    kbTopCss: number,
+    kbRightCss: number,
+    kbBottomCss: number,
+    panelLeftCss: number,
+    panelTopCss: number,
+    panelRightCss: number,
+    panelBottomCss: number,
+    viewportWidth: number,
+    viewportHeight: number
+  ) => void;
 }
 
 export interface NativeBackupFileEntry {

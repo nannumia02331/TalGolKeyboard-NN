@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  BANGLISH_PANEL_GAP_DOCKED_PX,
   BANGLISH_PANEL_GAP_FLOATING_PX,
   BANGLISH_PANEL_MIN_GAP_PX,
+  BANGLISH_PANEL_TOP_DEFAULT_IME_PX,
+  clampBanglishPanelPosition,
+  computeDefaultTopPanelPosition,
   computeDockedImeHeightWithPanel,
   computeFloatingPanelPosition,
   formatTalGolDisplayPath,
@@ -32,8 +34,8 @@ test('computeDockedImeHeightWithPanel reserves panel height and generous gap abo
     panelHeight: 136,
     viewportHeight: 800,
   });
-  assert.equal(res.effectiveGapPx, BANGLISH_PANEL_GAP_DOCKED_PX);
-  assert.equal(res.totalHeight, 280 + 136 + BANGLISH_PANEL_GAP_DOCKED_PX);
+  assert.equal(res.effectiveGapPx, 48);
+  assert.equal(res.totalHeight, 280 + 136 + 48);
   assert.ok(res.totalHeight > 280 + 136);
 });
 
@@ -64,6 +66,44 @@ test('computeFloatingPanelPosition positions panel well above floating keyboard'
   assert.equal(res.unionTop, res.top);
   assert.equal(res.left, 20);
   assert.equal(res.width, 320);
+});
+
+test('computeDefaultTopPanelPosition places Banglish panel near top of phone screen', () => {
+  const res = computeDefaultTopPanelPosition({
+    viewportWidth: 390,
+    viewportHeight: 844,
+    panelHeight: 150,
+  });
+  assert.equal(res.y, BANGLISH_PANEL_TOP_DEFAULT_IME_PX);
+  assert.ok(res.y < 120);
+  assert.ok(res.x >= 10);
+  assert.equal(res.width, 368);
+  assert.equal(res.x, Math.round((390 - 368) / 2));
+});
+
+test('clampBanglishPanelPosition keeps dragged panel inside viewport bounds', () => {
+  assert.deepEqual(
+    clampBanglishPanelPosition({
+      x: -50,
+      y: -30,
+      panelWidth: 340,
+      panelHeight: 150,
+      viewportWidth: 390,
+      viewportHeight: 844,
+    }),
+    { x: 6, y: 6 }
+  );
+  assert.deepEqual(
+    clampBanglishPanelPosition({
+      x: 300,
+      y: 900,
+      panelWidth: 340,
+      panelHeight: 150,
+      viewportWidth: 390,
+      viewportHeight: 844,
+    }),
+    { x: 44, y: 688 }
+  );
 });
 
 test('normalizeTalGolBackupFolder maps layout and theme backup targets strictly', () => {

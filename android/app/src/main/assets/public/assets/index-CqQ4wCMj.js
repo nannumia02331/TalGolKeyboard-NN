@@ -42209,6 +42209,7 @@ function filterUserDictionarySuggestions(words, lang, typedWord) {
 	}
 	return [...exact, ...prefix];
 }
+// src/utils/banglishPanelLayout.ts
 var LAYOUT_BACKUP_FOLDER = "backup/layout";
 var THEME_BACKUP_FOLDER = "backup/theme";
 function normalizeTalGolBackupFolder(raw, fallback = "backup") {
@@ -42223,49 +42224,30 @@ function normalizeTalGolBackupFolder(raw, fallback = "backup") {
 function formatTalGolDisplayPath(raw, fallback = "backup") {
 	return `TalGol/${normalizeTalGolBackupFolder(raw, fallback)}/`;
 }
-function computeDockedImeHeightWithPanel({ keyboardHeight, extraBarHeight = 0, panelOpen, panelHeight = 0, gapPx = 48, viewportHeight }) {
-	const safeKb = Math.max(0, Math.round(keyboardHeight));
-	const safeExtra = Math.max(0, Math.round(extraBarHeight));
-	if (!panelOpen) return {
-		totalHeight: safeKb + safeExtra,
-		effectiveGapPx: 0
-	};
-	const safePanel = Math.max(0, Math.round(panelHeight));
-	let effectiveGap = Math.max(16, Math.round(gapPx));
-	const rawTotal = safeKb + safeExtra + safePanel + effectiveGap;
-	if (typeof viewportHeight === "number" && viewportHeight > 0) {
-		const maxAllowed = Math.round(viewportHeight * .88);
-		if (rawTotal > maxAllowed) {
-			const availableGap = maxAllowed - (safeKb + safeExtra + safePanel);
-			effectiveGap = Math.max(16, availableGap);
-			return {
-				totalHeight: Math.max(safeKb + safeExtra, Math.min(maxAllowed, safeKb + safeExtra + safePanel + effectiveGap)),
-				effectiveGapPx: effectiveGap
-			};
-		}
-	}
+function computeDefaultTopPanelPosition({ viewportWidth, viewportHeight, panelWidth, panelHeight = 148, topOffsetPx = 48, sideMarginPx = 10 }) {
+	const safeVW = Math.max(260, Math.round(viewportWidth));
+	const safeVH = Math.max(200, Math.round(viewportHeight));
+	const margin = Math.max(4, Math.round(sideMarginPx));
+	const maxWidth = Math.max(240, safeVW - margin * 2);
+	const width = Math.min(maxWidth, Math.max(240, Math.round(panelWidth ?? 368)));
+	const x = Math.max(margin, Math.round((safeVW - width) / 2));
+	const maxTop = Math.max(8, safeVH - Math.max(96, Math.round(panelHeight)) - 8);
 	return {
-		totalHeight: rawTotal,
-		effectiveGapPx: effectiveGap
+		x,
+		y: Math.max(8, Math.min(maxTop, Math.round(topOffsetPx))),
+		width
 	};
 }
-function computeFloatingPanelPosition({ keyboardX, keyboardY, keyboardWidth, panelHeight, gapPx = 44, stageWidth, stageHeight }) {
-	const safeStageW = Math.max(280, Math.round(stageWidth));
-	const safeStageH = Math.max(200, Math.round(stageHeight));
-	const safePanelH = Math.max(96, Math.round(panelHeight));
-	const width = Math.max(260, Math.min(safeStageW - 8, Math.round(keyboardWidth)));
-	const left = Math.max(4, Math.min(safeStageW - width - 4, Math.round(keyboardX)));
-	const desiredTop = Math.round(keyboardY - safePanelH - gapPx);
-	const maxTop = Math.max(4, Math.round(keyboardY - safePanelH - 16));
-	const top = Math.max(4, Math.min(maxTop, desiredTop));
+function clampBanglishPanelPosition({ x, y, panelWidth, panelHeight, viewportWidth, viewportHeight, marginPx = 6 }) {
+	const safeVW = Math.max(260, Math.round(viewportWidth));
+	const safeVH = Math.max(200, Math.round(viewportHeight));
+	const safeW = Math.max(120, Math.min(safeVW - marginPx * 2, Math.round(panelWidth)));
+	const safeH = Math.max(80, Math.min(safeVH - marginPx * 2, Math.round(panelHeight)));
+	const maxX = Math.max(marginPx, safeVW - safeW - marginPx);
+	const maxY = Math.max(marginPx, safeVH - safeH - marginPx);
 	return {
-		left,
-		top,
-		width,
-		unionLeft: Math.max(0, Math.min(Math.round(keyboardX), left)),
-		unionTop: Math.max(0, Math.min(Math.round(keyboardY), top)),
-		unionRight: Math.min(safeStageW, Math.max(Math.round(keyboardX + keyboardWidth), left + width)),
-		unionBottom: safeStageH
+		x: Math.max(marginPx, Math.min(maxX, Math.round(x))),
+		y: Math.max(marginPx, Math.min(maxY, Math.round(y)))
 	};
 }
 // src/utils/banglishTransliterator.ts
@@ -57204,6 +57186,11 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 	const banglishPanelBnInputRef = (0, import_react.useRef)(null);
 	const banglishPanelEnInputRef = (0, import_react.useRef)(null);
 	const banglishPanelRef = (0, import_react.useRef)(null);
+	const [banglishPanelPos, setBanglishPanelPos] = (0, import_react.useState)(null);
+	const banglishPanelPosRef = (0, import_react.useRef)(banglishPanelPos);
+	banglishPanelPosRef.current = banglishPanelPos;
+	const banglishPanelDragRef = (0, import_react.useRef)(null);
+	const wasBanglishDraftOpenRef = (0, import_react.useRef)(false);
 	const resolvedLayoutLangRef = (0, import_react.useRef)("en");
 	const [melodyPulse, setMelodyPulse] = (0, import_react.useState)(null);
 	const melodyPulseTimerRef = (0, import_react.useRef)(null);
@@ -59741,40 +59728,89 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 			height: 340
 		};
 	}, [imeOnlyMode]);
+	(0, import_react.useEffect)(() => {
+		const isOpen = Boolean(banglishAddDraft);
+		if (isOpen && !wasBanglishDraftOpenRef.current) {
+			const vw = typeof window !== "undefined" ? window.innerWidth : 390;
+			const vh = typeof window !== "undefined" ? window.innerHeight : 844;
+			setBanglishPanelPos(computeDefaultTopPanelPosition({
+				viewportWidth: vw,
+				viewportHeight: vh,
+				panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
+				topOffsetPx: imeOnlyMode ? 48 : 16
+			}));
+		} else if (!isOpen && wasBanglishDraftOpenRef.current) {
+			banglishPanelDragRef.current = null;
+			setBanglishPanelPos(null);
+		}
+		wasBanglishDraftOpenRef.current = isOpen;
+	}, [banglishAddDraft, imeOnlyMode]);
+	(0, import_react.useEffect)(() => {
+		if (!banglishAddDraft || typeof window === "undefined") return;
+		const onResizeClamp = () => {
+			const panelEl = banglishPanelRef.current;
+			const vw = window.innerWidth;
+			const vh = window.innerHeight;
+			setBanglishPanelPos((prev) => {
+				if (!prev) return computeDefaultTopPanelPosition({
+					viewportWidth: vw,
+					viewportHeight: vh,
+					panelHeight: panelEl?.offsetHeight ?? 148,
+					topOffsetPx: imeOnlyMode ? 48 : 16
+				});
+				const width = Math.min(prev.width, Math.max(240, vw - 20));
+				const clamped = clampBanglishPanelPosition({
+					x: prev.x,
+					y: prev.y,
+					panelWidth: width,
+					panelHeight: panelEl?.offsetHeight ?? 148,
+					viewportWidth: vw,
+					viewportHeight: vh
+				});
+				if (clamped.x === prev.x && clamped.y === prev.y && width === prev.width) return prev;
+				return {
+					x: clamped.x,
+					y: clamped.y,
+					width
+				};
+			});
+		};
+		window.addEventListener("resize", onResizeClamp);
+		return () => window.removeEventListener("resize", onResizeClamp);
+	}, [banglishAddDraft, imeOnlyMode]);
 	const syncFloatingToAndroid = (0, import_react.useCallback)(() => {
 		if (!imeOnlyMode) return;
 		const conn = getNativeImeConnection();
 		if (!conn) return;
+		const box = keyboardBoxRef.current;
+		const panel = banglishPanelRef.current;
+		const panelOpen = Boolean(banglishAddDraftRef.current) && !keyboardHidden;
+		if (panelOpen && conn.setDockedPanelOverlayBounds && box) {
+			const kbRect = box.getBoundingClientRect();
+			const pr = panel?.getBoundingClientRect();
+			const vw = window.innerWidth;
+			const vh = window.innerHeight;
+			if (state.settings.floatingMode) conn.setFloatingBounds?.(true, kbRect.left, kbRect.top, kbRect.right, kbRect.bottom, vw, vh);
+			else conn.setFloatingBounds?.(false, 0, 0, 0, 0, vw, vh);
+			conn.setDockedPanelOverlayBounds(true, kbRect.left, kbRect.top, kbRect.right, kbRect.bottom, pr ? pr.left : 0, pr ? pr.top : 0, pr ? pr.right : 0, pr ? pr.bottom : 0, vw, vh);
+			return;
+		}
+		conn.setDockedPanelOverlayBounds?.(false, 0, 0, 0, 0, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
 		if (!state.settings.floatingMode || keyboardHidden) {
 			conn.setFloatingBounds?.(false, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
-			if (!keyboardHidden && !state.settings.floatingMode && conn.setDockedHeight) {
-				const box = keyboardBoxRef.current;
-				if (box) {
-					const extraBar = resizeInlineOpen ? 128 : 0;
-					const panelOpen = Boolean(banglishAddDraftRef.current);
-					const panelH = banglishPanelRef.current?.offsetHeight ?? (panelOpen ? 148 : 0);
-					const { totalHeight } = computeDockedImeHeightWithPanel({
-						keyboardHeight: box.offsetHeight,
-						extraBarHeight: extraBar,
-						panelOpen,
-						panelHeight: panelH,
-						gapPx: 48,
-						viewportHeight: window.innerHeight
-					});
-					conn.setDockedHeight(totalHeight, window.innerHeight);
-				}
+			if (!keyboardHidden && !state.settings.floatingMode && conn.setDockedHeight && box) {
+				const extraBar = resizeInlineOpen ? 128 : 0;
+				conn.setDockedHeight(box.offsetHeight + extraBar, window.innerHeight);
 			}
 			return;
 		}
-		const box = keyboardBoxRef.current;
 		if (!box) return;
 		const r = box.getBoundingClientRect();
 		let left = r.left;
 		let top = r.top;
 		let right = r.right;
 		let bottom = r.bottom;
-		const panel = banglishPanelRef.current;
-		if (banglishAddDraftRef.current && panel) {
+		if (panelOpen && panel) {
 			const pr = panel.getBoundingClientRect();
 			left = Math.min(left, pr.left);
 			top = Math.min(top, pr.top);
@@ -59791,6 +59827,8 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 	(0, import_react.useEffect)(() => {
 		if (!imeOnlyMode) return;
 		const id = requestAnimationFrame(() => syncFloatingToAndroid());
+		const onResize = () => requestAnimationFrame(() => syncFloatingToAndroid());
+		window.addEventListener("resize", onResize);
 		const box = keyboardBoxRef.current;
 		const panel = banglishPanelRef.current;
 		let ro = null;
@@ -59803,6 +59841,7 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		}
 		return () => {
 			cancelAnimationFrame(id);
+			window.removeEventListener("resize", onResize);
 			ro?.disconnect();
 		};
 	}, [
@@ -59810,6 +59849,7 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 		syncFloatingToAndroid,
 		floatingRect,
 		banglishAddDraft,
+		banglishPanelPos,
 		activeLayout.id,
 		effectiveSize,
 		state.settings.showSuggestionBar,
@@ -60254,56 +60294,98 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 					]
 				})]
 			}), (() => {
-				const isFloatingImeOverlay = state.settings.floatingMode && imeOnlyMode;
-				const isFloatingPreview = state.settings.floatingMode && !imeOnlyMode;
-				const panelHeightEstimate = banglishPanelRef.current?.offsetHeight ?? 148;
-				const floatingPanelPos = isFloatingImeOverlay ? computeFloatingPanelPosition({
-					keyboardX: floatingRect.x,
-					keyboardY: floatingRect.y,
-					keyboardWidth: floatingRect.width,
-					panelHeight: panelHeightEstimate,
-					gapPx: 44,
-					stageWidth: typeof window !== "undefined" ? window.innerWidth : 390,
-					stageHeight: typeof window !== "undefined" ? window.innerHeight : 844
-				}) : null;
-				const dockedPanelGapPx = imeOnlyMode && !state.settings.floatingMode ? computeDockedImeHeightWithPanel({
-					keyboardHeight: keyboardBoxRef.current?.offsetHeight ?? 280,
-					extraBarHeight: resizeInlineOpen ? 128 : 0,
-					panelOpen: Boolean(banglishAddDraft),
-					panelHeight: panelHeightEstimate,
-					gapPx: 48,
-					viewportHeight: typeof window !== "undefined" ? window.innerHeight : void 0
-				}).effectiveGapPx : 28;
+				const vw = typeof window !== "undefined" ? window.innerWidth : 390;
+				const vh = typeof window !== "undefined" ? window.innerHeight : 844;
+				const activePanelPos = banglishPanelPos ?? computeDefaultTopPanelPosition({
+					viewportWidth: vw,
+					viewportHeight: vh,
+					panelHeight: banglishPanelRef.current?.offsetHeight ?? 148,
+					topOffsetPx: imeOnlyMode ? 48 : 16
+				});
+				const handlePanelDragStart = (e) => {
+					if (e.target.closest("button")) return;
+					e.stopPropagation();
+					e.currentTarget.setPointerCapture(e.pointerId);
+					banglishPanelDragRef.current = {
+						pointerId: e.pointerId,
+						startX: e.clientX,
+						startY: e.clientY,
+						originX: activePanelPos.x,
+						originY: activePanelPos.y
+					};
+				};
+				const handlePanelDragMove = (e) => {
+					const drag = banglishPanelDragRef.current;
+					if (!drag || drag.pointerId !== e.pointerId) return;
+					e.stopPropagation();
+					const dx = e.clientX - drag.startX;
+					const dy = e.clientY - drag.startY;
+					const panelEl = banglishPanelRef.current;
+					const panelW = panelEl?.offsetWidth ?? activePanelPos.width;
+					const panelH = panelEl?.offsetHeight ?? 148;
+					const next = clampBanglishPanelPosition({
+						x: drag.originX + dx,
+						y: drag.originY + dy,
+						panelWidth: panelW,
+						panelHeight: panelH,
+						viewportWidth: window.innerWidth,
+						viewportHeight: window.innerHeight
+					});
+					setBanglishPanelPos({
+						x: next.x,
+						y: next.y,
+						width: activePanelPos.width
+					});
+				};
+				const handlePanelDragEnd = (e) => {
+					const drag = banglishPanelDragRef.current;
+					if (!drag || drag.pointerId !== e.pointerId) return;
+					e.stopPropagation();
+					banglishPanelDragRef.current = null;
+					try {
+						e.currentTarget.releasePointerCapture(e.pointerId);
+					} catch {}
+				};
 				const banglishPanelNode = banglishAddDraft ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					ref: banglishPanelRef,
 					role: "dialog",
 					"aria-label": "Add to Banglish Dictionary",
 					"data-testid": "banglish-directory-panel",
 					onPointerDown: (e) => e.stopPropagation(),
-					style: isFloatingImeOverlay && floatingPanelPos ? {
-						position: "absolute",
-						left: `${floatingPanelPos.left}px`,
-						top: `${floatingPanelPos.top}px`,
-						width: `${floatingPanelPos.width}px`
-					} : { marginBottom: `${dockedPanelGapPx}px` },
-					className: `${isFloatingImeOverlay ? "z-50 pointer-events-auto" : "relative z-40 shrink-0 pointer-events-auto"} rounded-2xl bg-white border border-teal-300 shadow-lg p-3 space-y-2.5`,
+					style: {
+						position: "fixed",
+						left: `${activePanelPos.x}px`,
+						top: `${activePanelPos.y}px`,
+						width: `${activePanelPos.width}px`
+					},
+					className: "z-[60] pointer-events-auto rounded-2xl bg-white border border-teal-300 shadow-[0_12px_32px_rgba(15,23,42,0.22)] p-3 space-y-2.5",
 					children: [
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center justify-between gap-2",
+							"data-testid": "banglish-panel-drag-handle",
+							onPointerDown: handlePanelDragStart,
+							onPointerMove: handlePanelDragMove,
+							onPointerUp: handlePanelDragEnd,
+							onPointerCancel: handlePanelDragEnd,
+							title: "ড্র্যাগ করে যেকোনো স্থানে সরান",
+							className: "flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none pb-0.5 border-b border-slate-100",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2 min-w-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-									className: "text-xs font-bold text-slate-900 truncate",
-									children: "Banglish Directory Panel"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-									className: "text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-1.5 py-0.5 shrink-0",
-									children: banglishPanelActiveField === "bangla" ? "Keyboard ▸ Bangla" : "Keyboard ▸ Banglish"
-								})]
+								className: "flex items-center gap-1.5 min-w-0",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(GripHorizontal, { className: "w-4 h-4 text-teal-600 shrink-0" }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+										className: "text-xs font-bold text-slate-900 truncate",
+										children: "Banglish Directory Panel"
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-1.5 py-0.5 shrink-0",
+										children: banglishPanelActiveField === "bangla" ? "Keyboard ▸ Bangla" : "Keyboard ▸ Banglish"
+									})
+								]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								"aria-label": "Close Banglish directory panel",
 								onClick: () => setBanglishAddDraft(null),
-								className: "w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0",
+								className: "w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer",
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-3.5 h-3.5" })
 							})]
 						}),
@@ -60422,10 +60504,10 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 						})
 					]
 				}) : null;
-				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [isFloatingPreview && banglishPanelNode, /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [banglishPanelNode, /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					ref: stageRef,
 					className: state.settings.floatingMode ? imeOnlyMode ? "fixed inset-0 pointer-events-none z-40" : "relative w-full h-[360px] rounded-2xl bg-slate-100/80 border border-dashed border-slate-300 overflow-hidden" : "relative w-full flex flex-col justify-end",
-					children: [!isFloatingPreview && banglishPanelNode, (() => {
+					children: (() => {
 						const topShape = state.effect.keyboardTopShape ?? "rounded";
 						const outlineCfg = {
 							...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
@@ -63098,7 +63180,7 @@ var LiveKeyboardEmulator = (0, import_react.memo)(({ state, activePreviewLayoutI
 								] })
 							]
 						});
-					})()]
+					})()
 				})] });
 			})()] }),
 			!imeOnlyMode && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
