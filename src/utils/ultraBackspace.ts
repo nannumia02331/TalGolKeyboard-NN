@@ -4,8 +4,8 @@ export const MIN_REPEAT_INTERVAL_MS = 20;
 export const MAX_REPEAT_INTERVAL_MS = 400;
 export const DEFAULT_REPEAT_INTERVAL_MS = 78;
 
-export const MIN_ULTRA_BACKSPACE_INTERVAL_MS = 20;
-export const MAX_ULTRA_BACKSPACE_INTERVAL_MS = 400;
+export const MIN_ULTRA_BACKSPACE_INTERVAL_MS = 5;
+export const MAX_ULTRA_BACKSPACE_INTERVAL_MS = 200;
 export const DEFAULT_ULTRA_BACKSPACE_INTERVAL_MS = 78;
 
 export interface SelectionStepResult {
@@ -45,7 +45,7 @@ export function clampUltraBackspaceIntervalMs(ultraBackspaceSpeedMs?: number | n
 
 /**
  * Converts a 0..100 speed slider position (0 = slowest, 100 = fastest)
- * into an exponential step interval in milliseconds (400 ms .. 20 ms).
+ * into an exponential step interval in milliseconds (200 ms .. 5 ms).
  */
 export function speedSliderToIntervalMs(sliderValue: number): number {
   const clamped = Number.isFinite(sliderValue) ? Math.max(0, Math.min(100, sliderValue)) : 55;
@@ -56,7 +56,7 @@ export function speedSliderToIntervalMs(sliderValue: number): number {
 }
 
 /**
- * Converts a step interval in milliseconds (20 .. 400 ms)
+ * Converts a step interval in milliseconds (5 .. 200 ms)
  * into a 0..100 speed slider position (0 = slowest, 100 = fastest).
  */
 export function intervalMsToSpeedSlider(intervalMs?: number | null): number {
@@ -121,3 +121,81 @@ export function stepSelectionBackward(
     changed: nextCursor !== clampedCursor,
   };
 }
+
+export interface SelectionMoveInput {
+  selectionMode: boolean;
+  textLength: number;
+  currentCursor: number;
+  nextCursor: number;
+  anchor: number | null;
+}
+
+export interface SelectionMoveResult {
+  cursor: number;
+  anchor: number | null;
+  start: number;
+  end: number;
+  direction: 'backward' | 'forward' | 'none';
+  isSelecting: boolean;
+}
+
+/**
+ * Resolves Left/Right (or any cursor step) while preserving an active highlight
+ * started by Ultra Backspace (or Selection Mode). Moving back onto the anchor
+ * collapses the highlight cleanly and exits temporary selection.
+ */
+export function resolveSelectionCursorMove(input: SelectionMoveInput): SelectionMoveResult {
+  const clampedNext = Math.max(0, Math.min(input.textLength, input.nextCursor));
+  const clampedCurr = Math.max(0, Math.min(input.textLength, input.currentCursor));
+  const clampedAnchor =
+    input.anchor === null ? null : Math.max(0, Math.min(input.textLength, input.anchor));
+
+  const hasActiveHighlight = clampedAnchor !== null && clampedAnchor !== clampedCurr;
+
+  if (input.selectionMode) {
+    const effectiveAnchor = clampedAnchor ?? clampedCurr;
+    const start = Math.min(effectiveAnchor, clampedNext);
+    const end = Math.max(effectiveAnchor, clampedNext);
+    return {
+      cursor: clampedNext,
+      anchor: effectiveAnchor,
+      start,
+      end,
+      direction: clampedNext < effectiveAnchor ? 'backward' : end > start ? 'forward' : 'none',
+      isSelecting: true,
+    };
+  }
+
+  if (hasActiveHighlight && clampedAnchor !== null) {
+    if (clampedNext === clampedAnchor) {
+      return {
+        cursor: clampedNext,
+        anchor: null,
+        start: clampedNext,
+        end: clampedNext,
+        direction: 'none',
+        isSelecting: false,
+      };
+    }
+    const start = Math.min(clampedAnchor, clampedNext);
+    const end = Math.max(clampedAnchor, clampedNext);
+    return {
+      cursor: clampedNext,
+      anchor: clampedAnchor,
+      start,
+      end,
+      direction: clampedNext < clampedAnchor ? 'backward' : 'forward',
+      isSelecting: true,
+    };
+  }
+
+  return {
+    cursor: clampedNext,
+    anchor: null,
+    start: clampedNext,
+    end: clampedNext,
+    direction: 'none',
+    isSelecting: false,
+  };
+}
+

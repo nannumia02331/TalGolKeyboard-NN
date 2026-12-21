@@ -11,6 +11,7 @@ import {
   MIN_REPEAT_INTERVAL_MS,
   MIN_ULTRA_BACKSPACE_INTERVAL_MS,
   resolveBackspaceLongPressMode,
+  resolveSelectionCursorMove,
   speedSliderToIntervalMs,
   stepSelectionBackward,
 } from './ultraBackspace';
@@ -67,11 +68,14 @@ test('speedSliderToIntervalMs and intervalMsToSpeedSlider map higher slider valu
   assert.equal(intervalMsToSpeedSlider(MAX_ULTRA_BACKSPACE_INTERVAL_MS), 0);
   assert.equal(intervalMsToSpeedSlider(MIN_ULTRA_BACKSPACE_INTERVAL_MS), 100);
 
+  assert.equal(MIN_ULTRA_BACKSPACE_INTERVAL_MS, 5);
+  assert.equal(MAX_ULTRA_BACKSPACE_INTERVAL_MS, 200);
+
   // Round-trip accuracy across representative speeds
-  for (const ms of [20, 42, 78, 120, 220, 400]) {
+  for (const ms of [5, 15, 35, 78, 120, 200]) {
     const slider = intervalMsToSpeedSlider(ms);
     const back = speedSliderToIntervalMs(slider);
-    assert.ok(Math.abs(back - ms) <= 6, `Expected round-trip for ${ms}ms to be close, got ${back}ms`);
+    assert.ok(Math.abs(back - ms) <= 4, `Expected round-trip for ${ms}ms to be close, got ${back}ms`);
   }
 });
 
@@ -117,3 +121,68 @@ test('stepSelectionBackward steps safely across surrogate pairs and Bengali char
   const b2 = stepSelectionBackward(bnText, b1.cursor, b1.anchor);
   assert.equal(bnText.slice(b2.start, b2.end), 'ুম');
 });
+
+test('resolveSelectionCursorMove extends Left, retracts Right, and collapses at anchor', () => {
+  // Start with active highlight [3..5] (anchor=5, cursor=3) with selectionMode=false
+  const extLeft = resolveSelectionCursorMove({
+    selectionMode: false,
+    textLength: 5,
+    currentCursor: 3,
+    nextCursor: 2,
+    anchor: 5,
+  });
+  assert.deepEqual(extLeft, {
+    cursor: 2,
+    anchor: 5,
+    start: 2,
+    end: 5,
+    direction: 'backward',
+    isSelecting: true,
+  });
+
+  // Retract with Right -> [3..5]
+  const retractRight = resolveSelectionCursorMove({
+    selectionMode: false,
+    textLength: 5,
+    currentCursor: 2,
+    nextCursor: 3,
+    anchor: 5,
+  });
+  assert.deepEqual(retractRight, {
+    cursor: 3,
+    anchor: 5,
+    start: 3,
+    end: 5,
+    direction: 'backward',
+    isSelecting: true,
+  });
+
+  // Retract all the way onto anchor -> collapses cleanly
+  const collapsed = resolveSelectionCursorMove({
+    selectionMode: false,
+    textLength: 5,
+    currentCursor: 4,
+    nextCursor: 5,
+    anchor: 5,
+  });
+  assert.deepEqual(collapsed, {
+    cursor: 5,
+    anchor: null,
+    start: 5,
+    end: 5,
+    direction: 'none',
+    isSelecting: false,
+  });
+
+  // Subsequent normal cursor move does not select
+  const normal = resolveSelectionCursorMove({
+    selectionMode: false,
+    textLength: 5,
+    currentCursor: 5,
+    nextCursor: 4,
+    anchor: null,
+  });
+  assert.equal(normal.isSelecting, false);
+  assert.equal(normal.anchor, null);
+});
+

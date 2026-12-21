@@ -38,6 +38,8 @@ export const LONG_PRESS_ACTIONS = [
   'Enter',
   'Spacebar',
   'Shift',
+  'Show Num Row',
+  'Show Edit Row',
   'Symbol switch',
   'numpad toggle',
   'Undo',

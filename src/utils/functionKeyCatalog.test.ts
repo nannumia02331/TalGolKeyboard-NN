@@ -25,11 +25,15 @@ test('every LongPressAction has a concise single-line label and thematic group',
   assert.ok(LONG_PRESS_ACTIONS.includes('Enter'));
   assert.ok(LONG_PRESS_ACTIONS.includes('Spacebar'));
   assert.ok(LONG_PRESS_ACTIONS.includes('Shift'));
+  assert.ok(LONG_PRESS_ACTIONS.includes('Show Num Row'));
+  assert.ok(LONG_PRESS_ACTIONS.includes('Show Edit Row'));
 
   assert.equal(getLongPressActionGroup('Backspace'), 'Basic');
   assert.equal(getLongPressActionGroup('Enter'), 'Basic');
   assert.equal(getLongPressActionGroup('Spacebar'), 'Basic');
   assert.equal(getLongPressActionGroup('Shift'), 'Basic');
+  assert.equal(getLongPressActionGroup('Show Num Row'), 'Basic');
+  assert.equal(getLongPressActionGroup('Show Edit Row'), 'Basic');
 
   for (const action of LONG_PRESS_ACTIONS) {
     assert.ok(LONG_PRESS_ACTION_META[action], `Missing LONG_PRESS_ACTION_META entry for ${action}`);

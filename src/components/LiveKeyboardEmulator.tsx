@@ -49,6 +49,7 @@ import {
   clampRepeatIntervalMs,
   clampUltraBackspaceIntervalMs,
   resolveBackspaceLongPressMode,
+  resolveSelectionCursorMove,
   stepSelectionBackward,
 } from '../utils/ultraBackspace';
 import {
@@ -521,6 +522,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   selectionAnchorRef.current = selectionAnchor;
   const selectionModeRef = useRef(selectionMode);
   selectionModeRef.current = selectionMode;
+  const imeUltraSelectActiveRef = useRef(false);
   const isProgrammaticSelectionRef = useRef(false);
   const imeShadowRef = useRef(createShadowBuffer('', false));
 
@@ -1494,6 +1496,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   const commitTextChange = useCallback(
     (newText: string, newCursor: number, recordUndo = true) => {
+      imeUltraSelectActiveRef.current = false;
       if (recordUndo) {
         setUndoStack((prev) => [...prev.slice(-30), textRef.current]);
         setRedoStack([]);
@@ -1523,28 +1526,35 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     if (activeBanglishDraft) {
       const field = banglishPanelActiveFieldRef.current;
       const curVal = activeBanglishDraft[field];
-      const clampedDraft = Math.max(0, Math.min(curVal.length, nextPos));
-      const originDraft = prevPos ?? banglishDraftCursorRef.current;
-      if (selectionModeRef.current) {
-        if (banglishDraftAnchorRef.current === null) {
-          banglishDraftAnchorRef.current = originDraft;
-        }
-      } else {
-        banglishDraftAnchorRef.current = null;
-      }
-      banglishDraftCursorRef.current = clampedDraft;
+      const inp =
+        field === 'bangla' ? banglishPanelBnInputRef.current : banglishPanelEnInputRef.current;
+      const liveCurr = inp
+        ? inp.selectionDirection === 'backward'
+          ? inp.selectionStart ?? banglishDraftCursorRef.current
+          : inp.selectionEnd ?? banglishDraftCursorRef.current
+        : prevPos ?? banglishDraftCursorRef.current;
+      const liveAnchor =
+        banglishDraftAnchorRef.current ??
+        (inp && inp.selectionStart !== inp.selectionEnd
+          ? inp.selectionDirection === 'backward'
+            ? inp.selectionEnd
+            : inp.selectionStart
+          : null);
+      const step = resolveSelectionCursorMove({
+        selectionMode: selectionModeRef.current,
+        textLength: curVal.length,
+        currentCursor: liveCurr,
+        nextCursor: nextPos,
+        anchor: liveAnchor,
+      });
+      banglishDraftAnchorRef.current = step.anchor;
+      banglishDraftCursorRef.current = step.cursor;
       requestAnimationFrame(() => {
-        const inp =
+        const el =
           field === 'bangla' ? banglishPanelBnInputRef.current : banglishPanelEnInputRef.current;
-        if (!inp) return;
+        if (!el) return;
         isProgrammaticSelectionRef.current = true;
-        const activeMode = selectionModeRef.current;
-        const anchor = banglishDraftAnchorRef.current;
-        const s = activeMode && anchor !== null ? Math.min(anchor, clampedDraft) : clampedDraft;
-        const e = activeMode && anchor !== null ? Math.max(anchor, clampedDraft) : clampedDraft;
-        const dir: 'forward' | 'backward' =
-          activeMode && anchor !== null && clampedDraft < anchor ? 'backward' : 'forward';
-        inp.setSelectionRange(s, e, dir);
+        el.setSelectionRange(step.start, step.end, step.direction);
         requestAnimationFrame(() => {
           isProgrammaticSelectionRef.current = false;
         });
@@ -1552,36 +1562,42 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       return;
     }
 
-    const clamped = Math.max(0, Math.min(textRef.current.length, nextPos));
-    const origin = prevPos ?? cursorRef.current;
-    if (selectionModeRef.current) {
-      if (selectionAnchorRef.current === null) {
-        selectionAnchorRef.current = origin;
-        setSelectionAnchor(origin);
-      }
-    } else if (selectionAnchorRef.current !== null) {
-      selectionAnchorRef.current = null;
-      setSelectionAnchor(null);
-    }
-    cursorRef.current = clamped;
-    setCursor(clamped);
+    const curText = textRef.current;
+    const ta = !imeOnlyMode ? textareaRef.current : null;
+    const liveCurr = ta
+      ? ta.selectionDirection === 'backward'
+        ? ta.selectionStart ?? cursorRef.current
+        : ta.selectionEnd ?? cursorRef.current
+      : prevPos ?? cursorRef.current;
+    const liveAnchor =
+      selectionAnchorRef.current ??
+      (ta && ta.selectionStart !== ta.selectionEnd
+        ? ta.selectionDirection === 'backward'
+          ? ta.selectionEnd
+          : ta.selectionStart
+        : null);
+    const step = resolveSelectionCursorMove({
+      selectionMode: selectionModeRef.current,
+      textLength: curText.length,
+      currentCursor: liveCurr,
+      nextCursor: nextPos,
+      anchor: liveAnchor,
+    });
+    selectionAnchorRef.current = step.anchor;
+    setSelectionAnchor(step.anchor);
+    cursorRef.current = step.cursor;
+    setCursor(step.cursor);
     requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (!ta) return;
+      const el = textareaRef.current;
+      if (!el) return;
       isProgrammaticSelectionRef.current = true;
-      ta.focus({ preventScroll: true });
-      const activeMode = selectionModeRef.current;
-      const anchor = selectionAnchorRef.current;
-      const s = activeMode && anchor !== null ? Math.min(anchor, clamped) : clamped;
-      const e = activeMode && anchor !== null ? Math.max(anchor, clamped) : clamped;
-      const dir: 'forward' | 'backward' =
-        activeMode && anchor !== null && clamped < anchor ? 'backward' : 'forward';
-      ta.setSelectionRange(s, e, dir);
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(step.start, step.end, step.direction);
       requestAnimationFrame(() => {
         isProgrammaticSelectionRef.current = false;
       });
     });
-  }, []);
+  }, [imeOnlyMode]);
 
   const extendSelectionBackwardOneChar = useCallback((): boolean => {
     const activeBanglishDraft = banglishAddDraftRef.current;
@@ -1612,6 +1628,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     if (imeOnlyMode) {
       const conn = getNativeImeConnection();
       if (conn?.performEditAction) {
+        imeUltraSelectActiveRef.current = true;
         conn.performEditAction('Select left');
         return true;
       }
@@ -2682,6 +2699,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         case 'Toggle selection': {
           const next = !selectionModeRef.current;
           selectionModeRef.current = next;
+          imeUltraSelectActiveRef.current = false;
           setSelectionMode(next);
           if (banglishAddDraftRef.current) {
             if (next) {
@@ -2954,6 +2972,24 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           break;
         case 'Open text shortcuts':
           setActiveSubPanel((p) => (p === 'shortcuts' ? 'none' : 'shortcuts'));
+          break;
+        case 'Show Num Row':
+          onUpdateState((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              showNumberRow: !prev.settings.showNumberRow,
+            },
+          }));
+          break;
+        case 'Show Edit Row':
+          onUpdateState((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              showTextEditingRow: !prev.settings.showTextEditingRow,
+            },
+          }));
           break;
       }
     },
@@ -3785,6 +3821,33 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
     }
 
+    const isCursorTapKey = key.tapAction === 'Left' || key.tapAction === 'Right';
+    const isCursorLpKey = key.longPressAction === 'Left' || key.longPressAction === 'Right';
+    const hasActiveHighlightNow =
+      selectionModeRef.current ||
+      imeUltraSelectActiveRef.current ||
+      (selectionAnchorRef.current !== null && selectionAnchorRef.current !== cursorRef.current) ||
+      (banglishAddDraftRef.current !== null &&
+        banglishDraftAnchorRef.current !== null &&
+        banglishDraftAnchorRef.current !== banglishDraftCursorRef.current);
+
+    if (
+      isCursorTapKey &&
+      (hasActiveHighlightNow || !key.longPressAction || key.longPressAction === 'None')
+    ) {
+      const repeatAction = key.tapAction as 'Left' | 'Right';
+      const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTriggeredRef.current = true;
+        executeAction(repeatAction);
+        backspaceRepeatRef.current = window.setInterval(() => {
+          executeAction(repeatAction);
+        }, repeatMs);
+        setPopupKey(null);
+      }, state.ruleSettings.longPressDelayMs);
+      return;
+    }
+
     const isShiftOnPress = shiftOnce || capsLock;
     const lpKeep =
       (isShiftOnPress
@@ -3811,8 +3874,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           }
         };
         triggerOnce();
-        if (key.longPressRepeat) {
-          const repeatMs = Math.max(20, Math.min(400, state.ruleSettings.repeatKeyDelayMs ?? 78));
+        if (key.longPressRepeat || isCursorLpKey) {
+          const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
           backspaceRepeatRef.current = window.setInterval(() => {
             triggerOnce();
           }, repeatMs);
@@ -4517,6 +4580,14 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               const start = target.selectionStart ?? 0;
               const end = target.selectionEnd ?? start;
               const activePos = target.selectionDirection === 'backward' ? start : end;
+              if (end > start) {
+                const anchorPos = target.selectionDirection === 'backward' ? end : start;
+                selectionAnchorRef.current = anchorPos;
+                setSelectionAnchor(anchorPos);
+              } else if (!selectionModeRef.current && selectionAnchorRef.current !== null) {
+                selectionAnchorRef.current = null;
+                setSelectionAnchor(null);
+              }
               cursorRef.current = activePos;
               setCursor(activePos);
             }}

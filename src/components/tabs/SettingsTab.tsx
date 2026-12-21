@@ -662,8 +662,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       className="w-full cursor-pointer accent-teal-600"
                     />
                     <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-                      <span>Slow (400 ms)</span>
-                      <span>Fast (20 ms)</span>
+                      <span>Slow (200 ms)</span>
+                      <span>Fast (5 ms)</span>
                     </div>
                   </div>
                 )}

@@ -44,6 +44,7 @@ public class TalGolInputMethodService extends InputMethodService {
     private boolean floatingActive = false;
     private boolean overlayPanelActive = false;
     private boolean selectionMode = false;
+    private boolean ultraSelectActive = false;
     private int currentDockedHeightPx = 0;
     private int dockedOverlayExtraPx = 0;
     private final Rect floatingTouchableRect = new Rect();
@@ -247,9 +248,12 @@ public class TalGolInputMethodService extends InputMethodService {
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         ensureTransparentImeWindow();
-        if (!restarting && selectionMode) {
-            selectionMode = false;
-            notifySelectionModeChanged(false);
+        if (!restarting) {
+            ultraSelectActive = false;
+            if (selectionMode) {
+                selectionMode = false;
+                notifySelectionModeChanged(false);
+            }
         }
         captureCurrentSystemClip(true);
         if (imeWebView != null) {
@@ -410,6 +414,7 @@ public class TalGolInputMethodService extends InputMethodService {
             if (text == null) return;
             InputConnection ic = getCurrentInputConnection();
             if (ic == null) return;
+            ultraSelectActive = false;
             if ("\n".equals(text)) {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
             } else {
@@ -421,6 +426,7 @@ public class TalGolInputMethodService extends InputMethodService {
         public void deleteSurrounding(int beforeLength, int afterLength) {
             InputConnection ic = getCurrentInputConnection();
             if (ic == null) return;
+            ultraSelectActive = false;
             CharSequence selected = ic.getSelectedText(0);
             if (!TextUtils.isEmpty(selected)) {
                 ic.commitText("", 1);
@@ -433,6 +439,7 @@ public class TalGolInputMethodService extends InputMethodService {
         public void replaceText(int beforeCount, String newText) {
             InputConnection ic = getCurrentInputConnection();
             if (ic == null) return;
+            ultraSelectActive = false;
             ic.beginBatchEdit();
             if (beforeCount > 0) {
                 ic.deleteSurroundingText(beforeCount, 0);
@@ -493,12 +500,15 @@ public class TalGolInputMethodService extends InputMethodService {
                     ic.endBatchEdit();
                     break;
                 case "Toggle selection":
+                    ultraSelectActive = false;
                     selectionMode = !selectionMode;
                     break;
                 case "Toggle selection ON":
+                    ultraSelectActive = false;
                     selectionMode = true;
                     break;
                 case "Toggle selection OFF":
+                    ultraSelectActive = false;
                     selectionMode = false;
                     break;
                 case "Delete next word": {
@@ -556,13 +566,26 @@ public class TalGolInputMethodService extends InputMethodService {
                     break;
                 }
                 case "Select left":
+                    ultraSelectActive = true;
                     sendShiftNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
                     break;
                 case "Left":
-                    sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+                    if (ultraSelectActive) {
+                        sendShiftNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+                    } else {
+                        sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+                    }
                     break;
                 case "Right":
-                    sendNavKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+                    if (ultraSelectActive) {
+                        sendShiftNavKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+                        CharSequence remainingSel = ic.getSelectedText(0);
+                        if (TextUtils.isEmpty(remainingSel)) {
+                            ultraSelectActive = false;
+                        }
+                    } else {
+                        sendNavKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+                    }
                     break;
                 case "Word left":
                     sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
