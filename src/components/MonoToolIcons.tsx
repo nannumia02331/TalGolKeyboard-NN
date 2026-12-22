@@ -577,3 +577,184 @@ export const MonoTypeSvg: React.FC<MonoProps> = ({ className }) => (
     <path d="M4 7V4h16v3M12 4v16M9 20h6" />
   </Svg>
 );
+
+// ===== EXPANDED RELEVANT B&W ICONS =====
+export const MonoNumRowSvg: React.FC<MonoProps> = ({ className }) => (
+  <svg viewBox="0 0 24 24" className={className ?? 'w-5 h-5'} fill="none">
+    <rect x="2.5" y="5" width="19" height="14" rx="3" stroke="currentColor" strokeWidth="1.9" />
+    <text x="12" y="15.2" textAnchor="middle" fill="currentColor" fontSize="9.2" fontWeight="900" fontFamily="sans-serif">
+      123
+    </text>
+  </svg>
+);
+
+export const MonoEditRowSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="3" y="6" width="18" height="12" rx="3" />
+    <path d="M7 12h7M12.5 9.5 15 12l-2.5 2.5" />
+    <circle cx="17.5" cy="12" r="1" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const MonoDelPrevWordSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M9.5 6H20a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 18H9.5L4 12l5.5-6Z" />
+    <path d="m14 9.5-2.5 2.5 2.5 2.5m4-5-2.5 2.5 2.5 2.5" />
+  </Svg>
+);
+
+export const MonoDelNextWordSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M14.5 6H4a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 4 18h10.5l5.5-6-5.5-6Z" />
+    <path d="m9 9.5 2.5 2.5L9 14.5m4-5 2.5 2.5-2.5 2.5" />
+  </Svg>
+);
+
+export const MonoTranslateSvg: React.FC<MonoProps> = ({ className }) => (
+  <svg viewBox="0 0 24 24" className={className ?? 'w-5 h-5'} fill="none">
+    <rect x="2.5" y="3.5" width="10.5" height="10.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+    <rect x="11" y="10" width="10.5" height="10.5" rx="2" stroke="currentColor" strokeWidth="1.8" fill="none" />
+    <text x="7.8" y="11.5" textAnchor="middle" fill="currentColor" fontSize="7.4" fontWeight="900">A</text>
+    <text x="16.2" y="18" textAnchor="middle" fill="currentColor" fontSize="7.8" fontWeight="900">অ</text>
+  </svg>
+);
+
+export const MonoRefreshSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M20 12a8 8 0 1 1-2.3-5.6L20 9" />
+    <path d="M20 4v5h-5" />
+  </Svg>
+);
+
+export const MonoUnlockSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="5.5" y="10.5" width="13" height="10" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.7-1.4" />
+  </Svg>
+);
+
+export const MonoMinusSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M5 12h14" />
+  </Svg>
+);
+
+export const MonoBoltSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M13 2 4.5 13h6.5l-1 9L19.5 10.5H13L13 2Z" />
+  </Svg>
+);
+
+export const MonoCrownSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="m3 17 2-9 4.5 4L12 6l2.5 6L19 8l2 9H3Z" />
+    <path d="M4 20h16" />
+  </Svg>
+);
+
+export const MonoRocketSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M12 3c3.5 2.5 5 6.8 4.2 11.2L12 18l-4.2-3.8C7 9.8 8.5 5.5 12 3Z" />
+    <circle cx="12" cy="10" r="1.5" />
+    <path d="m9.5 18 2.5 3 2.5-3" />
+  </Svg>
+);
+
+export const MonoDiamondSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M6.5 4.5h11l4 5.5L12 20.5 2.5 10l4-5.5Z" />
+    <path d="M2.5 10h19" />
+  </Svg>
+);
+
+export const MonoCameraSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="3" y="7" width="18" height="12.5" rx="2.5" />
+    <path d="M8.5 7 10 4.5h4L15.5 7" />
+    <circle cx="12" cy="13.2" r="3.2" />
+  </Svg>
+);
+
+export const MonoKeyboardSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2.2" />
+    <path d="M6.5 10h1M10 10h1M13.5 10h1M17 10h1M7 14h10" />
+  </Svg>
+);
+
+export const MonoBellSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v4L4.5 16h15l-2-3V9A5.5 5.5 0 0 0 12 3.5Z" />
+    <path d="M10 19a2.2 2.2 0 0 0 4 0" />
+  </Svg>
+);
+
+export const MonoMoonSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M19 14.8A7.2 7.2 0 1 1 11.2 4a5.8 5.8 0 0 0 7.8 10.8Z" />
+  </Svg>
+);
+
+export const MonoSunSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" />
+  </Svg>
+);
+
+export const MonoSlidersSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+    <circle cx="9" cy="7" r="2" fill="currentColor" stroke="none" />
+    <circle cx="15.5" cy="12" r="2" fill="currentColor" stroke="none" />
+    <circle cx="11" cy="17" r="2" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const MonoLinkSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M10 14l4-4M8.5 16.5l-1.6 1.6a3 3 0 0 1-4.2-4.2l2.8-2.8a3 3 0 0 1 4.2 0M15.5 7.5l1.6-1.6a3 3 0 0 1 4.2 4.2l-2.8 2.8a3 3 0 0 1-4.2 0" />
+  </Svg>
+);
+
+export const MonoMailSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="3" y="5.5" width="18" height="13" rx="2" />
+    <path d="m4 7 8 6 8-6" />
+  </Svg>
+);
+
+export const MonoMusicSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M9.5 17.5V6l10-2v11.5" />
+    <circle cx="7" cy="17.5" r="2.5" />
+    <circle cx="17" cy="15.5" r="2.5" />
+  </Svg>
+);
+
+export const MonoDownloadSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15" />
+  </Svg>
+);
+
+export const MonoUploadSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M12 15V4m-4.5 4.5L12 4l4.5 4.5M4.5 19.5h15" />
+  </Svg>
+);
+
+export const MonoMicOffSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 11 4.6M12 18v3M3 3l18 18" />
+  </Svg>
+);
+
+export const MonoSendSvg: React.FC<MonoProps> = ({ className }) => (
+  <Svg className={className}>
+    <path d="M21 3 3 10.5l7.5 3L13.5 21 21 3Z" />
+    <path d="M10.5 13.5 21 3" />
+  </Svg>
+);
+

@@ -209,6 +209,9 @@ export interface KeyboardKey {
   iconOffsetX?: number;
   iconOffsetY?: number;
   iconAlpha?: number;
+  iconColor?: string;
+  iconGrayscale?: boolean;
+  iconAnimation?: string;
   keyImageUrl?: string;
   keyImageScale?: KeyImageScaleType;
   designMode?: KeyDesignMode;

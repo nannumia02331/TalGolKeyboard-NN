@@ -17,44 +17,21 @@ import {
 } from '../../data/defaultData';
 import {
   KeyboardKey,
-  LONG_PRESS_ACTIONS,
   LongPressAction,
   TalGolState,
 } from '../../types/keyboard';
+import { StudioFunctionKeyPreset } from '../../data/functionKeyCatalog';
+import { renderSuggestionCustomToolIcon } from '../SuggestionCustomToolIcon';
+import {
+  StudioFunctionKeyToolModal,
+  ToolIconPickerModal,
+} from '../ui/StudioFunctionKeyToolModal';
+import { ThematicLongPressActionPicker } from '../ui/ThematicLongPressActionPicker';
 
 interface ExtraRowsSettingsSectionProps {
   state: TalGolState;
   onUpdateState: (updater: (prev: TalGolState) => TalGolState) => void;
 }
-
-const EDITING_TOOL_CATALOG: Array<{
-  label: string;
-  tapAction: LongPressAction;
-  longPressAction?: LongPressAction;
-}> = [
-  { label: '✂ Cut', tapAction: 'Cut', longPressAction: 'Cut' },
-  { label: 'Copy', tapAction: 'Copy', longPressAction: 'Copy all' },
-  { label: 'Paste', tapAction: 'Paste', longPressAction: 'Open Clipboard' },
-  { label: 'Copy All', tapAction: 'Copy all', longPressAction: 'Copy all' },
-  { label: '↶ Undo', tapAction: 'Undo', longPressAction: 'Undo' },
-  { label: '↷ Redo', tapAction: 'Redo', longPressAction: 'Redo' },
-  { label: '◀', tapAction: 'Left', longPressAction: 'Move HOME' },
-  { label: '▶', tapAction: 'Right', longPressAction: 'Move END' },
-  { label: '▲', tapAction: 'Up', longPressAction: 'Up' },
-  { label: '▼', tapAction: 'Down', longPressAction: 'Down' },
-  { label: 'HOME', tapAction: 'Move HOME', longPressAction: 'Move HOME' },
-  { label: 'END', tapAction: 'Move END', longPressAction: 'Move END' },
-  { label: 'Sel', tapAction: 'Toggle selection', longPressAction: 'Select all' },
-  { label: 'Sel All', tapAction: 'Select all', longPressAction: 'Copy all' },
-  { label: 'Del→', tapAction: 'Forward delete', longPressAction: 'delete all' },
-  { label: 'Clear', tapAction: 'delete all', longPressAction: 'delete all' },
-  { label: 'Tab', tapAction: 'Tab', longPressAction: 'Tab' },
-  { label: '📋 Clip', tapAction: 'Open Clipboard', longPressAction: 'Open Clipboard' },
-  { label: '😊 Emoji', tapAction: 'Open emoji', longPressAction: 'Open emoji' },
-  { label: '🎙 Voice', tapAction: 'Voice input', longPressAction: 'Voice input' },
-  { label: 'Edit Pad', tapAction: 'Open text editing', longPressAction: 'Open text editing' },
-  { label: 'Hide', tapAction: 'Hide keyboard', longPressAction: 'Hide keyboard' },
-];
 
 export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> = ({
   state,
@@ -74,6 +51,8 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
 
   const [editingEditorOpen, setEditingEditorOpen] = useState(false);
   const [selectedEditKeyId, setSelectedEditKeyId] = useState<string>(editingKeys[0]?.id ?? '');
+  const [isAddEditToolModalOpen, setIsAddEditToolModalOpen] = useState(false);
+  const [isEditIconPickerOpen, setIsEditIconPickerOpen] = useState(false);
 
   const updateSettings = (patch: Partial<typeof settings>) => {
     onUpdateState((prev) => ({
@@ -152,22 +131,28 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
     setEditingKeys(copy);
   };
 
-  const addEditingTool = (tool: {
-    label: string;
-    tapAction: LongPressAction;
-    longPressAction?: LongPressAction;
+  const addEditingToolFromPreset = ({
+    preset,
+    iconId,
+  }: {
+    preset: StudioFunctionKeyPreset;
+    iconId: string;
   }) => {
+    const tapAction: LongPressAction = preset.tapAction ?? 'None';
     const newKey: KeyboardKey = {
-      id: `editrow-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      label: tool.label,
-      role: 'action',
+      id: `editrow-${preset.id}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      label: preset.label,
+      role: preset.role === 'char' ? 'action' : preset.role,
+      functionKeyId: preset.id,
       singlePress: '',
       doublePress: '',
       triplePress: '',
       shiftOutput: '',
-      tapAction: tool.tapAction,
-      longPressAction: tool.longPressAction ?? tool.tapAction,
+      tapAction,
+      longPressAction: preset.longPressAction ?? 'None',
       longPressOutput: '',
+      iconName: iconId,
+      iconFormat: 'svg',
       width: 1,
     };
     setEditingKeys([...editingKeys, newKey]);
@@ -428,24 +413,71 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-medium"
                     />
                   </label>
-                  <label>
+                  <div>
                     <span className="text-slate-600 block mb-1">Long Press Action</span>
-                    <select
+                    <ThematicLongPressActionPicker
                       value={selectedNumKey.longPressAction}
-                      onChange={(e) =>
+                      compact
+                      testId="numrow-long-press-picker"
+                      listTestId="numrow-long-press-list"
+                      title="Select Long Press Action"
+                      onChange={(act) =>
                         updateNumKey(selectedNumKey.id, {
-                          longPressAction: e.target.value as LongPressAction,
+                          longPressAction: act,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
-                    >
-                      {LONG_PRESS_ACTIONS.map((act) => (
-                        <option key={act} value={act}>
-                          {act}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
+                </div>
+
+                {/* Per-key Width Slider (Number Row) */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Key Width</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular font-bold text-teal-700">
+                        {selectedNumKey.widthPx ? `${selectedNumKey.widthPx} px` : 'Auto'}
+                      </span>
+                      {selectedNumKey.widthPx !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateNumKey(selectedNumKey.id, { widthPx: undefined })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                          Auto
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="range"
+                      data-testid="numrow-key-width-slider"
+                      min={20}
+                      max={110}
+                      value={selectedNumKey.widthPx ?? 34}
+                      onChange={(e) =>
+                        updateNumKey(selectedNumKey.id, {
+                          widthPx: Number(e.target.value),
+                        })
+                      }
+                      className="flex-1 accent-teal-600"
+                    />
+                    <input
+                      type="number"
+                      min={20}
+                      max={110}
+                      value={selectedNumKey.widthPx ?? 34}
+                      onChange={(e) =>
+                        updateNumKey(selectedNumKey.id, {
+                          widthPx: Math.max(20, Math.min(110, Number(e.target.value) || 34)),
+                        })
+                      }
+                      className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-mono-tabular text-right"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -558,13 +590,18 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       key={ek.id}
                       type="button"
                       onClick={() => setSelectedEditKeyId(ek.id)}
-                      className={`h-9 px-2 rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`h-9 px-2 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
                         active
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-white text-slate-800 border-slate-200 hover:border-teal-500'
                       }`}
                     >
-                      {ek.label || ek.tapAction || 'Tool'}
+                      {ek.iconName && (
+                        <span className="w-4 h-4 shrink-0 flex items-center justify-center">
+                          {renderSuggestionCustomToolIcon(ek.iconName, 'w-4 h-4')}
+                        </span>
+                      )}
+                      <span>{ek.label || ek.tapAction || 'Tool'}</span>
                     </button>
                   );
                 })}
@@ -575,7 +612,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
             {selectedEditKey && (
               <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-900">
+                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    {selectedEditKey.iconName && (
+                      <span className="w-4 h-4 flex items-center justify-center">
+                        {renderSuggestionCustomToolIcon(selectedEditKey.iconName, 'w-4 h-4')}
+                      </span>
+                    )}
                     Editing Tool: {selectedEditKey.label}
                   </span>
                   <div className="flex items-center gap-1">
@@ -617,47 +659,79 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-medium"
                     />
                   </label>
-                  <label>
+
+                  <div>
+                    <span className="text-slate-600 block mb-1">Button Icon</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="editrow-button-icon-trigger"
+                        onClick={() => setIsEditIconPickerOpen(true)}
+                        className="flex-1 min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-400 flex items-center gap-2 text-xs font-semibold text-slate-800 transition-colors"
+                      >
+                        {selectedEditKey.iconName ? (
+                          <>
+                            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+                              {renderSuggestionCustomToolIcon(selectedEditKey.iconName, 'w-5 h-5')}
+                            </span>
+                            <span className="truncate">{selectedEditKey.iconName}</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-500">Choose Icon...</span>
+                        )}
+                      </button>
+                      {selectedEditKey.iconName && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateEditKey(selectedEditKey.id, {
+                              iconName: undefined,
+                              iconData: undefined,
+                              iconStyleId: undefined,
+                            })
+                          }
+                          className="min-h-[34px] px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
                     <span className="text-slate-600 block mb-1">Tap Action</span>
-                    <select
+                    <ThematicLongPressActionPicker
                       value={selectedEditKey.tapAction ?? 'None'}
-                      onChange={(e) => {
-                        const act = e.target.value as LongPressAction;
+                      compact
+                      testId="editrow-tap-action-picker"
+                      listTestId="editrow-tap-action-list"
+                      title="Select Tap Action"
+                      onChange={(act) =>
                         updateEditKey(selectedEditKey.id, {
                           tapAction: act,
                           role: act === 'None' ? 'char' : 'action',
-                        });
-                      }}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
-                    >
-                      {LONG_PRESS_ACTIONS.map((act) => (
-                        <option key={act} value={act}>
-                          {act}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <span className="text-slate-600 block mb-1">
-                      Long Press Action
-                    </span>
-                    <select
-                      value={selectedEditKey.longPressAction}
-                      onChange={(e) =>
-                        updateEditKey(selectedEditKey.id, {
-                          longPressAction: e.target.value as LongPressAction,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
-                    >
-                      {LONG_PRESS_ACTIONS.map((act) => (
-                        <option key={act} value={act}>
-                          {act}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
+                    />
+                  </div>
+
+                  <div>
+                    <span className="text-slate-600 block mb-1">Long Press Action</span>
+                    <ThematicLongPressActionPicker
+                      value={selectedEditKey.longPressAction}
+                      compact
+                      testId="editrow-long-press-picker"
+                      listTestId="editrow-long-press-list"
+                      title="Select Long Press Action"
+                      onChange={(act) =>
+                        updateEditKey(selectedEditKey.id, {
+                          longPressAction: act,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <label className="sm:col-span-2">
                     <span className="text-slate-600 block mb-1">
                       Custom Text Output
                     </span>
@@ -672,32 +746,104 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                     />
                   </label>
                 </div>
+
+                {/* Per-button Width Slider (Text Editing Tools Row) */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Button Width</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular font-bold text-emerald-700">
+                        {selectedEditKey.widthPx ? `${selectedEditKey.widthPx} px` : 'Auto'}
+                      </span>
+                      {selectedEditKey.widthPx !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateEditKey(selectedEditKey.id, { widthPx: undefined })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                          Auto
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="range"
+                      data-testid="editrow-button-width-slider"
+                      min={24}
+                      max={120}
+                      value={selectedEditKey.widthPx ?? 48}
+                      onChange={(e) =>
+                        updateEditKey(selectedEditKey.id, {
+                          widthPx: Number(e.target.value),
+                        })
+                      }
+                      className="flex-1 accent-emerald-600"
+                    />
+                    <input
+                      type="number"
+                      min={24}
+                      max={120}
+                      value={selectedEditKey.widthPx ?? 48}
+                      onChange={(e) =>
+                        updateEditKey(selectedEditKey.id, {
+                          widthPx: Math.max(24, Math.min(120, Number(e.target.value) || 48)),
+                        })
+                      }
+                      className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-mono-tabular text-right"
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
-            {/* Quick Add Catalog */}
-            <div className="space-y-2 pt-2 border-t border-slate-200">
-              <div className="text-xs font-semibold text-slate-700">
-                + Add More Editing Tools to Row
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {EDITING_TOOL_CATALOG.map((tool) => (
-                  <button
-                    key={tool.label + tool.tapAction}
-                    type="button"
-                    onClick={() => addEditingTool(tool)}
-                    className="px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 hover:border-teal-500 hover:bg-teal-50 text-xs font-medium text-slate-700 transition-colors"
-                  >
-                    + {tool.label}
-                  </button>
-                ))}
-              </div>
+            {/* Add Tool to Editing Row Button (matches Suggestion Bar Icon Order) */}
+            <div className="pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                data-testid="add-editing-row-tool-button"
+                onClick={() => setIsAddEditToolModalOpen(true)}
+                className="w-full py-2.5 px-4 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-900 text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                Add Tool to Editing Row
+              </button>
             </div>
           </div>
         )}
       </div>
         </div>
       )}
+
+      <StudioFunctionKeyToolModal
+        open={isAddEditToolModalOpen}
+        onClose={() => setIsAddEditToolModalOpen(false)}
+        title="Add Tool to Editing Row"
+        subtitle="Pick a Studio Function Key & choose an icon"
+        confirmLabel="Add to Editing Row"
+        accent="emerald"
+        modalTestId="add-editing-row-tool-modal"
+        listTestId="editing-row-function-key-list"
+        onConfirm={addEditingToolFromPreset}
+      />
+
+      <ToolIconPickerModal
+        open={isEditIconPickerOpen}
+        onClose={() => setIsEditIconPickerOpen(false)}
+        title="Choose Button Icon"
+        selectedIconId={selectedEditKey?.iconName}
+        onSelect={(iconId) => {
+          if (!selectedEditKey) return;
+          updateEditKey(selectedEditKey.id, {
+            iconName: iconId,
+            iconFormat: iconId ? 'svg' : selectedEditKey.iconFormat,
+            iconData: undefined,
+            iconStyleId: undefined,
+          });
+        }}
+      />
     </div>
   );
 };

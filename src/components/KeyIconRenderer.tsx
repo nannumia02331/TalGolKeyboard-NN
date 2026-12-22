@@ -4,38 +4,82 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  Bell,
+  Bookmark,
   Calculator,
+  Camera,
+  Check,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  ChevronsLeft,
+  ChevronsRight,
   Clipboard,
+  Code2,
+  Command,
   Copy,
   CornerDownLeft,
+  Crown,
   Delete,
+  Download,
   Eraser,
+  EyeOff,
+  FileText,
   Globe,
+  Hash,
+  Heart,
   Highlighter,
   Home,
   Keyboard,
   Languages,
   Layers,
   LayoutGrid,
+  Link2,
+  Lock,
+  Mail,
   Maximize2,
   Mic,
+  MicOff,
   Minimize2,
+  Minus,
+  Moon,
   MoveHorizontal,
+  Music,
   Palette,
   PenLine,
+  Phone,
+  Pin,
+  Plus,
   Redo2,
+  RefreshCw,
+  Rocket,
   Scissors,
+  Search,
+  Send,
   Settings,
+  Shield,
+  SlidersHorizontal,
   Smile,
   Space,
   Sparkles,
+  Star,
+  Sun,
   Trash2,
   Type,
   Undo2,
+  Unlock,
+  Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import { KeyIconFormat, KeyImageScaleType } from '../types/keyboard';
+import {
+  getKeyIconAnimationClass,
+  LOTTIE_KEY_ICON_PRESETS,
+  STATIC_KEY_ICON_CATALOG,
+} from '../utils/keyIconCatalog';
 import { getKeyImageObjectStyle } from '../utils/keyImageScale';
 
 export interface CuratedKeyIconOption {
@@ -44,50 +88,9 @@ export interface CuratedKeyIconOption {
   category: string;
 }
 
-export const CURATED_KEY_ICON_PRESETS: CuratedKeyIconOption[] = [
-  { id: 'enter', label: 'Enter', category: 'Core' },
-  { id: 'backspace', label: 'Backspace', category: 'Core' },
-  { id: 'forward_delete', label: 'Forward Del', category: 'Core' },
-  { id: 'shift', label: 'Shift', category: 'Core' },
-  { id: 'space', label: 'Space', category: 'Core' },
-  { id: 'tab', label: 'Tab', category: 'Core' },
-  { id: 'globe', label: 'Lang / Back', category: 'Switch' },
-  { id: 'next_lang', label: 'Next Lang', category: 'Switch' },
-  { id: 'hide_kb', label: 'Hide Keyboard', category: 'Switch' },
-  { id: 'ime_picker', label: 'IME Picker', category: 'Switch' },
-  { id: 'undo', label: 'Undo', category: 'Edit' },
-  { id: 'redo', label: 'Redo', category: 'Edit' },
-  { id: 'cut', label: 'Cut', category: 'Edit' },
-  { id: 'copy', label: 'Copy', category: 'Edit' },
-  { id: 'copy_all', label: 'Copy All', category: 'Edit' },
-  { id: 'paste', label: 'Paste', category: 'Edit' },
-  { id: 'select_all', label: 'Select All', category: 'Edit' },
-  { id: 'toggle_sel', label: 'Toggle Sel', category: 'Edit' },
-  { id: 'clear', label: 'Clear', category: 'Edit' },
-  { id: 'delete_all', label: 'Delete All', category: 'Edit' },
-  { id: 'left', label: 'Cursor Left', category: 'Nav' },
-  { id: 'right', label: 'Cursor Right', category: 'Nav' },
-  { id: 'up', label: 'Cursor Up', category: 'Nav' },
-  { id: 'down', label: 'Cursor Down', category: 'Nav' },
-  { id: 'home', label: 'Home', category: 'Nav' },
-  { id: 'end', label: 'End', category: 'Nav' },
-  { id: 'word_left', label: 'Word Left', category: 'Nav' },
-  { id: 'word_right', label: 'Word Right', category: 'Nav' },
-  { id: 'emoji', label: 'Emoji', category: 'Tools' },
-  { id: 'voice', label: 'Voice', category: 'Tools' },
-  { id: 'clipboard', label: 'Clipboard', category: 'Tools' },
-  { id: 'edit_pad', label: 'Edit Pad', category: 'Tools' },
-  { id: 'calculator', label: 'Calculator', category: 'Tools' },
-  { id: 'theme', label: 'Theme', category: 'Tools' },
-  { id: 'layout_picker', label: 'Layout Picker', category: 'Tools' },
-  { id: 'layout_switcher', label: 'Switcher', category: 'Tools' },
-  { id: 'shortcuts', label: 'Shortcuts', category: 'Tools' },
-  { id: 'floating', label: 'Floating', category: 'Window' },
-  { id: 'one_handed', label: 'One-Handed', category: 'Window' },
-  { id: 'resize', label: 'Resize', category: 'Window' },
-  { id: 'settings', label: 'Settings', category: 'Tools' },
-  { id: 'sparkle', label: 'Neon Spark', category: 'FX' },
-];
+export const CURATED_KEY_ICON_PRESETS: CuratedKeyIconOption[] = STATIC_KEY_ICON_CATALOG.map(
+  (item) => ({ id: item.id, label: item.label, category: item.category })
+);
 
 export interface FormatIconStylePreset {
   id: string;
@@ -139,152 +142,35 @@ export const WEBP_ICON_STYLE_PRESETS: FormatIconStylePreset[] = [
 ];
 
 export const ANIMATED_SVG_STYLE_PRESETS: FormatIconStylePreset[] = [
-  { id: 'anim_pulse_halo', label: 'Pulse Halo', from: '#22d3ee', to: '#0284c7', effect: 'animate-pulse' },
-  { id: 'anim_float_levitate', label: 'Float Levitate', from: '#a78bfa', to: '#6366f1', effect: 'animate-bounce' },
-  { id: 'anim_neon_breathe', label: 'Neon Breathe', from: '#14b8a6', to: '#0f766e', effect: 'animate-pulse' },
-  { id: 'anim_spin_shimmer', label: 'Shimmer Spin', from: '#f59e0b', to: '#ea580c', effect: 'animate-[spin_6s_linear_infinite]' },
-  { id: 'anim_bounce_tactile', label: 'Tactile Pop', from: '#ec4899', to: '#be185d', effect: 'animate-bounce' },
-  { id: 'anim_liquid_shine', label: 'Liquid Shine', from: '#38bdf8', to: '#818cf8', effect: 'animate-pulse' },
-  { id: 'anim_cyber_glitch', label: 'Cyber Flicker', from: '#0f172a', to: '#312e81', textColor: '#22d3ee', effect: 'animate-pulse' },
-  { id: 'anim_orbit_ring', label: 'Orbit Halo', from: '#34d399', to: '#059669', effect: 'animate-pulse' },
-  { id: 'anim_rainbow_prism', label: 'Rainbow Prism', from: '#f43f5e', to: '#8b5cf6', effect: 'animate-bounce' },
-  { id: 'anim_heartbeat_pop', label: 'Heartbeat Glow', from: '#ef4444', to: '#dc2626', effect: 'animate-pulse' },
+  { id: 'anim_pulse_halo', label: 'Pulse Halo', from: '#22d3ee', to: '#0284c7', effect: 'animate-talgol-ki-pulse' },
+  { id: 'anim_float_levitate', label: 'Float Levitate', from: '#a78bfa', to: '#6366f1', effect: 'animate-talgol-ki-float' },
+  { id: 'anim_neon_breathe', label: 'Neon Breathe', from: '#14b8a6', to: '#0f766e', effect: 'animate-talgol-ki-breathe' },
+  { id: 'anim_spin_shimmer', label: 'Shimmer Spin', from: '#f59e0b', to: '#ea580c', effect: 'animate-talgol-ki-spin' },
+  { id: 'anim_bounce_tactile', label: 'Tactile Pop', from: '#ec4899', to: '#be185d', effect: 'animate-talgol-ki-bounce' },
+  { id: 'anim_liquid_shine', label: 'Liquid Shine', from: '#38bdf8', to: '#818cf8', effect: 'animate-talgol-ki-glow' },
+  { id: 'anim_cyber_glitch', label: 'Cyber Flicker', from: '#0f172a', to: '#312e81', textColor: '#22d3ee', effect: 'animate-talgol-ki-wiggle' },
+  { id: 'anim_orbit_ring', label: 'Orbit Halo', from: '#34d399', to: '#059669', effect: 'animate-talgol-ki-swing' },
+  { id: 'anim_rainbow_prism', label: 'Rainbow Prism', from: '#f43f5e', to: '#8b5cf6', effect: 'animate-talgol-ki-jello' },
+  { id: 'anim_heartbeat_pop', label: 'Heartbeat Glow', from: '#ef4444', to: '#dc2626', effect: 'animate-talgol-ki-heartbeat' },
 ];
 
-export const BUILTIN_LOTTIE_ICON_PRESETS: Array<{
-  id: string;
-  label: string;
-  json: string;
-}> = [
-  {
-    id: 'lottie_pulse_orb',
-    label: 'Pulse Cyan Orb',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'PulseOrb',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'pulse_orb',
-      layers: [{ ty: 4, nm: 'Ring', c: '#22d3ee', c2: '#38bdf8' }],
-    }),
-  },
-  {
-    id: 'lottie_spark_star',
-    label: 'Neon Starburst',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'NeonStar',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'star_spin',
-      layers: [{ ty: 4, nm: 'Star', c: '#fbbf24', c2: '#f43f5e' }],
-    }),
-  },
-  {
-    id: 'lottie_voice_bars',
-    label: 'Wave EQ Bars',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'WaveEQ',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'wave_bars',
-      layers: [{ ty: 4, nm: 'Bars', c: '#34d399', c2: '#14b8a6' }],
-    }),
-  },
-  {
-    id: 'lottie_orbit_ring',
-    label: 'Orbit Ring',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'OrbitRing',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'orbit_ring',
-      layers: [{ ty: 4, nm: 'Orbit', c: '#a78bfa', c2: '#ec4899' }],
-    }),
-  },
-  {
-    id: 'lottie_liquid_wave',
-    label: 'Liquid Drop Wave',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'LiquidWave',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'liquid_wave',
-      layers: [{ ty: 4, nm: 'Wave', c: '#06b6d4', c2: '#3b82f6' }],
-    }),
-  },
-  {
-    id: 'lottie_prism_diamond',
-    label: 'Prism Diamond',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'PrismDiamond',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'prism_diamond',
-      layers: [{ ty: 4, nm: 'Diamond', c: '#f472b6', c2: '#8b5cf6' }],
-    }),
-  },
-  {
-    id: 'lottie_neon_target',
-    label: 'Neon Target',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'NeonTarget',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'pulse_orb',
-      layers: [{ ty: 4, nm: 'Target', c: '#fb7185', c2: '#f97316' }],
-    }),
-  },
-  {
-    id: 'lottie_meteor_arc',
-    label: 'Meteor Arc',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'MeteorArc',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'orbit_ring',
-      layers: [{ ty: 4, nm: 'Meteor', c: '#fde047', c2: '#10b981' }],
-    }),
-  },
-  {
-    id: 'lottie_cyber_hex',
-    label: 'Cyber Hex Pulse',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'CyberHex',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'prism_diamond',
-      layers: [{ ty: 4, nm: 'Hex', c: '#2dd4bf', c2: '#6366f1' }],
-    }),
-  },
-  {
-    id: 'lottie_glow_infinity',
-    label: 'Aurora Halo',
-    json: JSON.stringify({
-      v: '5.7.4',
-      nm: 'AuroraHalo',
-      fr: 30,
-      op: 60,
-      talgolEffect: 'liquid_wave',
-      layers: [{ ty: 4, nm: 'Halo', c: '#e879f9', c2: '#38bdf8' }],
-    }),
-  },
-];
+export const BUILTIN_LOTTIE_ICON_PRESETS = LOTTIE_KEY_ICON_PRESETS.map((lt) => ({
+  id: lt.id,
+  label: lt.label,
+  json: lt.json,
+}));
 
 const GLYPH_MAP: Record<string, string> = {
   enter: '↵',
+  send: '➤',
   backspace: '⌫',
   forward_delete: '⌦',
   shift: '⇧',
+  capslock: '⇪',
   space: '␣',
   tab: '⇥',
+  show_num_row: '123',
+  show_edit_row: '✎',
   globe: '🌐',
   next_lang: 'অA',
   hide_kb: '⌄',
@@ -352,7 +238,6 @@ export function generateStylizedPngOrWebpDataUrl(
   ctx.roundRect(6, 6, 60, 60, 18);
   ctx.fill();
 
-  // Top glossy specular highlight
   const shine = ctx.createLinearGradient(0, 6, 0, 36);
   shine.addColorStop(0, 'rgba(255,255,255,0.52)');
   shine.addColorStop(1, 'rgba(255,255,255,0.0)');
@@ -375,22 +260,41 @@ export function generateStylizedPngOrWebpDataUrl(
   return canvas.toDataURL(format === 'webp' ? 'image/webp' : 'image/png');
 }
 
-function renderCuratedLucideIcon(iconName: string, className: string, animated: boolean): React.ReactNode {
-  const animCls = animated ? 'drop-shadow-[0_0_6px_rgba(56,189,248,0.65)]' : '';
+function renderCuratedLucideIcon(
+  iconName: string,
+  className: string,
+  animated: boolean
+): React.ReactNode {
+  const animCls = animated ? 'drop-shadow-[0_0_5px_rgba(56,189,248,0.5)]' : '';
   const merged = `${className} ${animCls}`.trim();
   switch (iconName) {
     case 'enter':
       return <CornerDownLeft className={merged} />;
+    case 'send':
+      return <Send className={merged} />;
     case 'backspace':
       return <Delete className={merged} />;
     case 'forward_delete':
       return <Eraser className={merged} />;
     case 'shift':
       return <ArrowUp className={merged} />;
+    case 'capslock':
+    case 'lock':
+      return <Lock className={merged} />;
+    case 'unlock':
+      return <Unlock className={merged} />;
     case 'space':
       return <Space className={merged} />;
     case 'tab':
       return <MoveHorizontal className={merged} />;
+    case 'show_num_row':
+    case 'numpad':
+      return <Hash className={merged} />;
+    case 'show_edit_row':
+    case 'edit_pad':
+      return <PenLine className={merged} />;
+    case 'symbol':
+      return <Code2 className={merged} />;
     case 'globe':
       return <Globe className={merged} />;
     case 'next_lang':
@@ -417,17 +321,29 @@ function renderCuratedLucideIcon(iconName: string, className: string, animated: 
       return <Highlighter className={merged} />;
     case 'clear':
     case 'delete_all':
+    case 'delete_line':
+    case 'delete_para':
       return <Trash2 className={merged} />;
     case 'left':
-    case 'word_left':
       return <ArrowLeft className={merged} />;
     case 'right':
-    case 'word_right':
       return <ArrowRight className={merged} />;
+    case 'word_left':
+      return <ChevronsLeft className={merged} />;
+    case 'word_right':
+      return <ChevronsRight className={merged} />;
     case 'up':
       return <ArrowUp className={merged} />;
     case 'down':
       return <ArrowDown className={merged} />;
+    case 'page_up':
+      return <ChevronUp className={merged} />;
+    case 'page_down':
+      return <ChevronDown className={merged} />;
+    case 'doc_start':
+      return <ArrowUpToLine className={merged} />;
+    case 'doc_end':
+      return <ArrowDownToLine className={merged} />;
     case 'home':
       return <Home className={merged} />;
     case 'end':
@@ -436,10 +352,12 @@ function renderCuratedLucideIcon(iconName: string, className: string, animated: 
       return <Smile className={merged} />;
     case 'voice':
       return <Mic className={merged} />;
-    case 'edit_pad':
-      return <PenLine className={merged} />;
+    case 'mic_off':
+      return <MicOff className={merged} />;
     case 'calculator':
       return <Calculator className={merged} />;
+    case 'phone':
+      return <Phone className={merged} />;
     case 'theme':
       return <Palette className={merged} />;
     case 'layout_picker':
@@ -447,7 +365,7 @@ function renderCuratedLucideIcon(iconName: string, className: string, animated: 
     case 'layout_switcher':
       return <Layers className={merged} />;
     case 'shortcuts':
-      return <Type className={merged} />;
+    case 'zap':
     case 'floating':
       return <Zap className={merged} />;
     case 'one_handed':
@@ -455,13 +373,63 @@ function renderCuratedLucideIcon(iconName: string, className: string, animated: 
     case 'resize':
       return <Maximize2 className={merged} />;
     case 'settings':
-      return (
-        <Settings
-          className={
-            animated ? `${className} animate-[spin_5s_linear_infinite]` : className
-          }
-        />
-      );
+      return <Settings className={merged} />;
+    case 'search':
+      return <Search className={merged} />;
+    case 'check':
+      return <Check className={merged} />;
+    case 'close':
+      return <X className={merged} />;
+    case 'plus':
+      return <Plus className={merged} />;
+    case 'minus':
+      return <Minus className={merged} />;
+    case 'refresh':
+      return <RefreshCw className={merged} />;
+    case 'eye_off':
+      return <EyeOff className={merged} />;
+    case 'bell':
+      return <Bell className={merged} />;
+    case 'moon':
+      return <Moon className={merged} />;
+    case 'sun':
+      return <Sun className={merged} />;
+    case 'sliders':
+      return <SlidersHorizontal className={merged} />;
+    case 'download':
+      return <Download className={merged} />;
+    case 'upload':
+      return <Upload className={merged} />;
+    case 'link':
+      return <Link2 className={merged} />;
+    case 'mail':
+      return <Mail className={merged} />;
+    case 'music':
+      return <Music className={merged} />;
+    case 'command':
+      return <Command className={merged} />;
+    case 'type':
+      return <Type className={merged} />;
+    case 'pin':
+      return <Pin className={merged} />;
+    case 'bookmark':
+      return <Bookmark className={merged} />;
+    case 'shield':
+      return <Shield className={merged} />;
+    case 'camera':
+      return <Camera className={merged} />;
+    case 'file_text':
+      return <FileText className={merged} />;
+    case 'code':
+      return <Code2 className={merged} />;
+    case 'star':
+      return <Star className={merged} />;
+    case 'heart':
+      return <Heart className={merged} />;
+    case 'crown':
+      return <Crown className={merged} />;
+    case 'rocket':
+      return <Rocket className={merged} />;
     case 'sparkle':
     default:
       return <Sparkles className={merged} />;
@@ -485,116 +453,231 @@ function renderLottieJsonPreview(iconData: string, className: string): React.Rea
     // fallback animated badge
   }
 
-  if (effect === 'wave_bars') {
-    return (
-      <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie EQ'}>
-        <rect x="3" y="8" width="3" height="8" rx="1.5" fill={color1}>
-          <animate attributeName="height" values="6;16;6" dur="0.9s" repeatCount="indefinite" />
-          <animate attributeName="y" values="9;4;9" dur="0.9s" repeatCount="indefinite" />
-        </rect>
-        <rect x="10.5" y="5" width="3" height="14" rx="1.5" fill={color2}>
-          <animate attributeName="height" values="14;6;14" dur="0.9s" repeatCount="indefinite" />
-          <animate attributeName="y" values="5;9;5" dur="0.9s" repeatCount="indefinite" />
-        </rect>
-        <rect x="18" y="8" width="3" height="8" rx="1.5" fill={color1}>
-          <animate attributeName="height" values="6;16;6" dur="0.9s" begin="0.3s" repeatCount="indefinite" />
-          <animate attributeName="y" values="9;4;9" dur="0.9s" begin="0.3s" repeatCount="indefinite" />
-        </rect>
-      </svg>
-    );
+  switch (effect) {
+    case 'enter_bounce':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Enter'}>
+          <path d="M19 6v6a3 3 0 0 1-3 3H6.5" fill="none" stroke={color1} strokeWidth="2.4" strokeLinecap="round" />
+          <path d="m10 11-4 4 4 4" fill="none" stroke={color2} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <animateTransform attributeName="transform" type="translate" values="0 0;-2 0;0 0" dur="0.9s" repeatCount="indefinite" />
+          </path>
+        </svg>
+      );
+    case 'backspace_sweep':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Backspace'}>
+          <path d="M9.5 6H20a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 18H9.5L4 12l5.5-6Z" fill={color1} fillOpacity="0.22" stroke={color1} strokeWidth="1.9">
+            <animateTransform attributeName="transform" type="translate" values="0 0;-1.8 0;0 0" dur="0.85s" repeatCount="indefinite" />
+          </path>
+          <path d="m12.5 9.5 5 5m0-5-5 5" stroke={color2} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'shift_rise':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Shift'}>
+          <path d="M12 4 4.5 12.5H9V19h6v-6.5h4.5L12 4Z" fill={color1} fillOpacity="0.28" stroke={color2} strokeWidth="1.9" strokeLinejoin="round">
+            <animateTransform attributeName="transform" type="translate" values="1 0;0 0;0 -2.2;0 0" dur="1.1s" repeatCount="indefinite" />
+          </path>
+        </svg>
+      );
+    case 'space_glow':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Space'}>
+          <path d="M3 13v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3" fill="none" stroke={color1} strokeWidth="2.3" strokeLinecap="round" />
+          <circle cx="12" cy="11" r="2.2" fill={color2}>
+            <animate attributeName="cx" values="6;18;6" dur="1.6s" repeatCount="indefinite" />
+          </circle>
+        </svg>
+      );
+    case 'globe_orbit':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Globe'}>
+          <circle cx="12" cy="12" r="8.5" fill="none" stroke={color1} strokeWidth="1.8" />
+          <ellipse cx="12" cy="12" rx="3.8" ry="8.5" fill="none" stroke={color2} strokeWidth="1.5">
+            <animate attributeName="rx" values="3.8;7.5;1.2;3.8" dur="2.6s" repeatCount="indefinite" />
+          </ellipse>
+          <path d="M3.5 12h17" stroke={color1} strokeWidth="1.5" />
+        </svg>
+      );
+    case 'wave_bars':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie EQ'}>
+          <rect x="3" y="8" width="3" height="8" rx="1.5" fill={color1}>
+            <animate attributeName="height" values="6;16;6" dur="0.9s" repeatCount="indefinite" />
+            <animate attributeName="y" values="9;4;9" dur="0.9s" repeatCount="indefinite" />
+          </rect>
+          <rect x="10.5" y="5" width="3" height="14" rx="1.5" fill={color2}>
+            <animate attributeName="height" values="14;6;14" dur="0.9s" repeatCount="indefinite" />
+            <animate attributeName="y" values="5;9;5" dur="0.9s" repeatCount="indefinite" />
+          </rect>
+          <rect x="18" y="8" width="3" height="8" rx="1.5" fill={color1}>
+            <animate attributeName="height" values="6;16;6" dur="0.9s" begin="0.3s" repeatCount="indefinite" />
+            <animate attributeName="y" values="9;4;9" dur="0.9s" begin="0.3s" repeatCount="indefinite" />
+          </rect>
+        </svg>
+      );
+    case 'emoji_wink':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Emoji'}>
+          <circle cx="12" cy="12" r="9" fill={color2} fillOpacity="0.45" stroke={color1} strokeWidth="1.8" />
+          <circle cx="9" cy="10" r="1.4" fill={color1} />
+          <line x1="13.8" y1="10" x2="16.4" y2="10" stroke={color1} strokeWidth="1.8" strokeLinecap="round">
+            <animate attributeName="y1" values="10;9.2;10" dur="1.4s" repeatCount="indefinite" />
+          </line>
+          <path d="M8.5 14.5c1.5 2 5.5 2 7 0" fill="none" stroke={color1} strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'clipboard_check':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Clipboard'}>
+          <rect x="5.5" y="5" width="13" height="15.5" rx="2.4" fill={color1} fillOpacity="0.18" stroke={color1} strokeWidth="1.8" />
+          <rect x="9" y="3" width="6" height="3.2" rx="1" fill={color2} />
+          <path d="m9 13.5 2.2 2.2 4.3-4.6" fill="none" stroke={color2} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+            <animate attributeName="opacity" values="0.35;1;0.35" dur="1.4s" repeatCount="indefinite" />
+          </path>
+        </svg>
+      );
+    case 'undo_arc':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Undo'}>
+          <g>
+            <path d="M9 14 4.5 9.5 9 5" fill="none" stroke={color1} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M4.5 9.5H15a4.8 4.8 0 1 1 0 9.6h-3" fill="none" stroke={color2} strokeWidth="2.2" strokeLinecap="round" />
+            <animateTransform attributeName="transform" type="rotate" values="0 12 12;-14 12 12;0 12 12" dur="1.2s" repeatCount="indefinite" />
+          </g>
+        </svg>
+      );
+    case 'redo_arc':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Redo'}>
+          <g>
+            <path d="m15 14 4.5-4.5L15 5" fill="none" stroke={color1} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M19.5 9.5H9a4.8 4.8 0 1 0 0 9.6h3" fill="none" stroke={color2} strokeWidth="2.2" strokeLinecap="round" />
+            <animateTransform attributeName="transform" type="rotate" values="0 12 12;14 12 12;0 12 12" dur="1.2s" repeatCount="indefinite" />
+          </g>
+        </svg>
+      );
+    case 'settings_gear':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Settings'}>
+          <g>
+            <circle cx="12" cy="12" r="3.4" fill="none" stroke={color1} strokeWidth="2" />
+            <path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.7 1.7M16.3 16.3 18 18M18 6l-1.7 1.7M7.7 16.3 6 18" stroke={color2} strokeWidth="2.1" strokeLinecap="round" />
+            <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="4s" repeatCount="indefinite" />
+          </g>
+        </svg>
+      );
+    case 'search_scan':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Search'}>
+          <g>
+            <circle cx="11" cy="11" r="6" fill={color1} fillOpacity="0.15" stroke={color1} strokeWidth="2" />
+            <path d="m15.6 15.6 4.4 4.4" stroke={color2} strokeWidth="2.4" strokeLinecap="round" />
+            <animateTransform attributeName="transform" type="translate" values="-1 -1;1.2 0.8;-1 -1" dur="1.6s" repeatCount="indefinite" />
+          </g>
+        </svg>
+      );
+    case 'bolt_flash':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Bolt'}>
+          <path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6l1-8Z" fill={color1} stroke={color2} strokeWidth="1.2" strokeLinejoin="round">
+            <animate attributeName="opacity" values="1;0.4;1;0.75;1" dur="1.1s" repeatCount="indefinite" />
+          </path>
+        </svg>
+      );
+    case 'heart_beat':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Heart'}>
+          <path d="M12 20.5s-7.5-4.6-7.5-10a4.2 4.2 0 0 1 7.5-2.5 4.2 4.2 0 0 1 7.5 2.5c0 5.4-7.5 10-7.5 10Z" fill={color1} stroke={color2} strokeWidth="1.2">
+            <animateTransform attributeName="transform" type="scale" values="1;1.15;1;1.08;1" additive="sum" dur="1.2s" repeatCount="indefinite" />
+          </path>
+        </svg>
+      );
+    case 'sparkle_burst':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Sparkle'}>
+          <path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Z" fill={color1}>
+            <animateTransform attributeName="transform" type="rotate" values="0 12 12;90 12 12" dur="2.6s" repeatCount="indefinite" />
+          </path>
+          <circle cx="18.5" cy="6" r="1.8" fill={color2}>
+            <animate attributeName="r" values="0.8;2.4;0.8" dur="1s" repeatCount="indefinite" />
+          </circle>
+        </svg>
+      );
+    case 'lock_pulse':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Lock'}>
+          <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" fill="none" stroke={color2} strokeWidth="2.1" strokeLinecap="round" />
+          <rect x="6" y="11" width="12" height="9.5" rx="2.4" fill={color1} fillOpacity="0.28" stroke={color1} strokeWidth="1.8" />
+          <circle cx="12" cy="15.8" r="1.6" fill={color2}>
+            <animate attributeName="r" values="1.2;2.2;1.2" dur="1.2s" repeatCount="indefinite" />
+          </circle>
+        </svg>
+      );
+    case 'star_spin':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Star'}>
+          <polygon
+            points="12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6"
+            fill={color1}
+            stroke={color2}
+            strokeWidth="1.2"
+          >
+            <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="4s" repeatCount="indefinite" />
+          </polygon>
+        </svg>
+      );
+    case 'orbit_ring':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Orbit'}>
+          <circle cx="12" cy="12" r="8" fill="none" stroke={color1} strokeWidth="2" strokeDasharray="16 8">
+            <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="2.4s" repeatCount="indefinite" />
+          </circle>
+          <circle cx="12" cy="12" r="3" fill={color2}>
+            <animate attributeName="r" values="2.2;3.6;2.2" dur="1.2s" repeatCount="indefinite" />
+          </circle>
+        </svg>
+      );
+    case 'liquid_wave':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Wave'}>
+          <path
+            d="M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11"
+            fill="none"
+            stroke={color1}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          >
+            <animate
+              attributeName="d"
+              values="M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11;M3 11 C6 17, 10 7, 13 13 C16 18, 19 8, 21 13;M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11"
+              dur="1.8s"
+              repeatCount="indefinite"
+            />
+          </path>
+          <circle cx="12" cy="12" r="9" fill="none" stroke={color2} strokeWidth="1.2" opacity="0.45" />
+        </svg>
+      );
+    case 'prism_diamond':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Diamond'}>
+          <polygon points="12,3 21,12 12,21 3,12" fill={color1} fillOpacity="0.28" stroke={color2} strokeWidth="1.8">
+            <animateTransform attributeName="transform" type="scale" values="1;0.84;1" additive="sum" dur="1.5s" repeatCount="indefinite" />
+          </polygon>
+          <circle cx="12" cy="12" r="2.8" fill={color1} />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Icon'}>
+          <circle cx="12" cy="12" r="7" fill={color1} opacity="0.28">
+            <animate attributeName="r" values="5;10;5" dur="1.6s" repeatCount="indefinite" />
+            <animate attributeName="opacity" values="0.4;0.05;0.4" dur="1.6s" repeatCount="indefinite" />
+          </circle>
+          <circle cx="12" cy="12" r="4.5" fill={color2} />
+        </svg>
+      );
   }
-
-  if (effect === 'star_spin') {
-    return (
-      <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Star'}>
-        <polygon
-          points="12,2 14.9,8.6 22,9.3 16.6,14 18.2,21 12,17.3 5.8,21 7.4,14 2,9.3 9.1,8.6"
-          fill={color1}
-          stroke={color2}
-          strokeWidth="1.2"
-        >
-          <animateTransform
-            attributeName="transform"
-            type="rotate"
-            from="0 12 12"
-            to="360 12 12"
-            dur="4s"
-            repeatCount="indefinite"
-          />
-        </polygon>
-      </svg>
-    );
-  }
-
-  if (effect === 'orbit_ring') {
-    return (
-      <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Orbit'}>
-        <circle cx="12" cy="12" r="8" fill="none" stroke={color1} strokeWidth="2" strokeDasharray="16 8">
-          <animateTransform
-            attributeName="transform"
-            type="rotate"
-            from="0 12 12"
-            to="360 12 12"
-            dur="2.4s"
-            repeatCount="indefinite"
-          />
-        </circle>
-        <circle cx="12" cy="12" r="3" fill={color2}>
-          <animate attributeName="r" values="2.2;3.6;2.2" dur="1.2s" repeatCount="indefinite" />
-        </circle>
-      </svg>
-    );
-  }
-
-  if (effect === 'liquid_wave') {
-    return (
-      <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Wave'}>
-        <path
-          d="M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11"
-          fill="none"
-          stroke={color1}
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        >
-          <animate
-            attributeName="d"
-            values="M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11;M3 11 C6 17, 10 7, 13 13 C16 18, 19 8, 21 13;M3 13 C6 8, 10 18, 13 12 C16 7, 19 16, 21 11"
-            dur="1.8s"
-            repeatCount="indefinite"
-          />
-        </path>
-        <circle cx="12" cy="12" r="9" fill="none" stroke={color2} strokeWidth="1.2" opacity="0.45" />
-      </svg>
-    );
-  }
-
-  if (effect === 'prism_diamond') {
-    return (
-      <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Diamond'}>
-        <polygon points="12,3 21,12 12,21 3,12" fill={color1} fillOpacity="0.28" stroke={color2} strokeWidth="1.8">
-          <animateTransform
-            attributeName="transform"
-            type="scale"
-            values="1;0.84;1"
-            additive="sum"
-            dur="1.5s"
-            repeatCount="indefinite"
-          />
-        </polygon>
-        <circle cx="12" cy="12" r="2.8" fill={color1} />
-      </svg>
-    );
-  }
-
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-label={title || 'Lottie Icon'}>
-      <circle cx="12" cy="12" r="7" fill={color1} opacity="0.28">
-        <animate attributeName="r" values="5;10;5" dur="1.6s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0.4;0.05;0.4" dur="1.6s" repeatCount="indefinite" />
-      </circle>
-      <circle cx="12" cy="12" r="4.5" fill={color2} />
-    </svg>
-  );
 }
 
 interface KeyIconRendererProps {
@@ -607,6 +690,9 @@ interface KeyIconRendererProps {
   iconOffsetX?: number;
   iconOffsetY?: number;
   iconAlpha?: number;
+  iconColor?: string;
+  iconGrayscale?: boolean;
+  iconAnimation?: string;
   className?: string;
 }
 
@@ -642,6 +728,9 @@ export const KeyIconRenderer: React.FC<KeyIconRendererProps> = ({
   iconOffsetX = 0,
   iconOffsetY = 0,
   iconAlpha = 1,
+  iconColor,
+  iconGrayscale = false,
+  iconAnimation,
   className = 'w-4 h-4',
 }) => {
   if (!iconName && !iconData && !iconStyleId) return null;
@@ -664,19 +753,34 @@ export const KeyIconRenderer: React.FC<KeyIconRendererProps> = ({
     .filter(Boolean)
     .join(' ') || undefined;
 
+  const animClass = getKeyIconAnimationClass(iconAnimation);
+  const filterStyle = iconGrayscale ? 'grayscale(1)' : undefined;
+  const colorStyle = iconColor && !iconGrayscale ? iconColor : undefined;
+
   const wrapWithPositionAndAlpha = (node: React.ReactNode, skipScale = false) => {
     const transform = skipScale || isFullCover ? fullCoverOrSkippedTransform : combinedTransform;
-    if (!transform && clampedAlpha === 1 && !isFullCover) return node;
+    if (
+      !transform &&
+      clampedAlpha === 1 &&
+      !isFullCover &&
+      !filterStyle &&
+      !colorStyle &&
+      !animClass
+    ) {
+      return node;
+    }
     return (
       <span
-        className={
+        className={`${
           isFullCover
             ? 'w-full h-full flex items-center justify-center pointer-events-none select-none transition-transform'
             : 'inline-flex items-center justify-center shrink-0 pointer-events-none select-none transition-transform'
-        }
+        } ${animClass}`.trim()}
         style={{
           opacity: clampedAlpha,
           transform,
+          filter: filterStyle,
+          color: colorStyle,
         }}
       >
         {node}
@@ -700,12 +804,17 @@ export const KeyIconRenderer: React.FC<KeyIconRendererProps> = ({
     return wrapWithPositionAndAlpha(renderLottieJsonPreview(iconData, effectiveClassName));
   }
 
-  if ((iconFormat === 'svg' || iconFormat === 'animated_svg') && iconData && iconData.trim().startsWith('<svg')) {
+  if (
+    (iconFormat === 'svg' || iconFormat === 'animated_svg') &&
+    iconData &&
+    iconData.trim().startsWith('<svg')
+  ) {
+    const fallbackAnim = iconFormat === 'animated_svg' && !animClass ? 'animate-talgol-ki-pulse' : '';
     return wrapWithPositionAndAlpha(
       <span
-        className={`inline-flex items-center justify-center ${
-          iconFormat === 'animated_svg' ? 'animate-pulse' : ''
-        } ${isFullCover ? 'w-full h-full [&>svg]:w-full [&>svg]:h-full' : effectiveClassName}`}
+        className={`inline-flex items-center justify-center ${fallbackAnim} ${
+          isFullCover ? 'w-full h-full [&>svg]:w-full [&>svg]:h-full' : effectiveClassName
+        }`}
         dangerouslySetInnerHTML={{
           __html: iconData.replace(/on\w+\s*=\s*["'][^"']*["']/gi, ''),
         }}
@@ -713,14 +822,17 @@ export const KeyIconRenderer: React.FC<KeyIconRendererProps> = ({
     );
   }
 
-  if ((iconFormat === 'svg' || iconFormat === 'animated_svg') && iconData && iconData.startsWith('data:image')) {
+  if (
+    (iconFormat === 'svg' || iconFormat === 'animated_svg') &&
+    iconData &&
+    iconData.startsWith('data:image')
+  ) {
+    const fallbackAnim = iconFormat === 'animated_svg' && !animClass ? 'animate-talgol-ki-bounce' : '';
     return wrapWithPositionAndAlpha(
       <img
         src={iconData}
         alt={iconName || 'key icon'}
-        className={`${effectiveClassName} pointer-events-none select-none ${
-          iconFormat === 'animated_svg' ? 'animate-bounce' : ''
-        }`}
+        className={`${effectiveClassName} pointer-events-none select-none ${fallbackAnim}`}
         style={getKeyImageObjectStyle(iconScale)}
       />,
       true
@@ -735,18 +847,19 @@ export const KeyIconRenderer: React.FC<KeyIconRendererProps> = ({
   const innerIcon = renderCuratedLucideIcon(
     iconName || 'sparkle',
     isFullCover ? 'w-full h-full p-1' : effectiveClassName,
-    iconFormat === 'animated_svg'
+    iconFormat === 'animated_svg' || Boolean(animClass)
   );
 
   if (styledSvgPreset && styledSvgPreset.id !== 'svg_minimal') {
+    const presetAnim = !animClass ? styledSvgPreset.effect || '' : '';
     return wrapWithPositionAndAlpha(
       <span
         className={`inline-flex items-center justify-center ${
           isFullCover ? 'w-full h-full p-1' : 'rounded-lg p-1 shadow-sm'
-        } ${styledSvgPreset.effect || ''}`}
+        } ${presetAnim}`}
         style={{
           background: `linear-gradient(145deg, ${styledSvgPreset.from}, ${styledSvgPreset.to})`,
-          color: styledSvgPreset.textColor || '#ffffff',
+          color: colorStyle || styledSvgPreset.textColor || '#ffffff',
           border: styledSvgPreset.border ? `1px solid ${styledSvgPreset.border}` : undefined,
         }}
       >

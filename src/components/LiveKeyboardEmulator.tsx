@@ -132,7 +132,11 @@ import {
   moveCursorParagraphEnd,
   moveCursorParagraphStart,
 } from '../utils/textCursorActions';
-import { renderSuggestionCustomToolIcon } from './SuggestionCustomToolIcon';
+import {
+  SUGGESTION_CUSTOM_ICON_OPTIONS,
+  renderSuggestionCustomToolIcon,
+} from './SuggestionCustomToolIcon';
+import { getKeyIconAnimationClass } from '../utils/keyIconCatalog';
 import {
   applyShadowBufferDelete,
   applyShadowBufferReplace,
@@ -9565,13 +9569,39 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                                       iconOffsetX={key.iconOffsetX}
                                       iconOffsetY={key.iconOffsetY}
                                       iconAlpha={key.iconAlpha}
+                                      iconColor={key.iconColor}
+                                      iconGrayscale={key.iconGrayscale}
+                                      iconAnimation={key.iconAnimation}
                                       className="w-full h-full"
                                     />
                                   </span>
                                 )}
                               <span className="relative z-10 flex items-center justify-center gap-1 truncate px-0.5 leading-none">
                                 {(key.iconName || key.iconData || key.iconStyleId) &&
-                                  key.iconScale !== 'full_cover' && (
+                                  key.iconScale !== 'full_cover' &&
+                                  (isExtraEditRow &&
+                                  key.iconName &&
+                                  !key.iconData &&
+                                  !key.iconStyleId &&
+                                  SUGGESTION_CUSTOM_ICON_OPTIONS.some(
+                                    (opt) => opt.id === key.iconName
+                                  ) ? (
+                                    <span
+                                      className={`inline-flex items-center justify-center shrink-0 ${getKeyIconAnimationClass(
+                                        key.iconAnimation
+                                      )}`}
+                                      style={
+                                        key.iconGrayscale
+                                          ? { filter: 'grayscale(1)' }
+                                          : undefined
+                                      }
+                                    >
+                                      {renderSuggestionCustomToolIcon(
+                                        key.iconName,
+                                        'w-4 h-4 shrink-0'
+                                      )}
+                                    </span>
+                                  ) : (
                                     <KeyIconRenderer
                                       iconFormat={key.iconFormat}
                                       iconStyleId={key.iconStyleId}
@@ -9582,9 +9612,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                                       iconOffsetX={key.iconOffsetX}
                                       iconOffsetY={key.iconOffsetY}
                                       iconAlpha={key.iconAlpha}
+                                      iconColor={key.iconColor}
+                                      iconGrayscale={key.iconGrayscale}
+                                      iconAnimation={key.iconAnimation}
                                       className="w-4 h-4 shrink-0"
                                     />
-                                  )}
+                                  ))}
                                 {key.role === 'lang' && !key.iconName && !key.iconData ? (
                                   <Globe className="w-4 h-4 mx-auto" />
                                 ) : (shiftOnce || capsLock) && (key.shiftLabel || key.shiftOutput) && key.role === 'char' ? (

@@ -2184,3 +2184,67 @@
   animation: talgol-scene-matrix 1.1s linear forwards;
 }
 
+/* Key Icon Animation Presets (Layout Editor Studio -> Key Icon -> Animated) */
+@keyframes talgol-ki-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.92); }
+}
+@keyframes talgol-ki-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes talgol-ki-float {
+  0%, 100% { transform: translateY(1.5px); }
+  50% { transform: translateY(-2.5px); }
+}
+@keyframes talgol-ki-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes talgol-ki-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-12deg); }
+  75% { transform: rotate(12deg); }
+}
+@keyframes talgol-ki-heartbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.22); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.18); }
+  70% { transform: scale(1); }
+}
+@keyframes talgol-ki-ping {
+  0%, 100% { transform: scale(0.9); opacity: 0.85; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+@keyframes talgol-ki-swing {
+  0%, 100% { transform-origin: top center; transform: rotate(0deg); }
+  25% { transform-origin: top center; transform: rotate(14deg); }
+  75% { transform-origin: top center; transform: rotate(-14deg); }
+}
+@keyframes talgol-ki-jello {
+  0%, 100% { transform: scale(1, 1); }
+  30% { transform: scale(1.18, 0.82); }
+  55% { transform: scale(0.88, 1.14); }
+  75% { transform: scale(1.06, 0.94); }
+}
+@keyframes talgol-ki-breathe {
+  0%, 100% { transform: scale(0.94); opacity: 0.78; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes talgol-ki-glow {
+  0%, 100% { filter: drop-shadow(0 0 1px currentColor); opacity: 0.9; }
+  50% { filter: drop-shadow(0 0 7px currentColor); opacity: 1; }
+}
+
+.animate-talgol-ki-pulse { animation: talgol-ki-pulse 1.5s ease-in-out infinite; }
+.animate-talgol-ki-bounce { animation: talgol-ki-bounce 0.9s ease-in-out infinite; }
+.animate-talgol-ki-float { animation: talgol-ki-float 2.2s ease-in-out infinite; }
+.animate-talgol-ki-spin { animation: talgol-ki-spin 3.2s linear infinite; }
+.animate-talgol-ki-wiggle { animation: talgol-ki-wiggle 0.85s ease-in-out infinite; }
+.animate-talgol-ki-heartbeat { animation: talgol-ki-heartbeat 1.3s ease-in-out infinite; }
+.animate-talgol-ki-ping { animation: talgol-ki-ping 1.2s ease-in-out infinite; }
+.animate-talgol-ki-swing { animation: talgol-ki-swing 1.6s ease-in-out infinite; }
+.animate-talgol-ki-jello { animation: talgol-ki-jello 1.3s ease-in-out infinite; }
+.animate-talgol-ki-breathe { animation: talgol-ki-breathe 2.4s ease-in-out infinite; }
+.animate-talgol-ki-glow { animation: talgol-ki-glow 1.6s ease-in-out infinite; }

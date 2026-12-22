@@ -583,3 +583,190 @@ export const ColorCrownSvg: React.FC<IconProps> = ({ className }) => (
     <rect x="7" y="19.8" width="14" height="2" rx="1" fill="#FEF08A" />
   </GradTile>
 );
+
+// ===== EXPANDED RELEVANT COLOR ICONS =====
+export const ColorNumRowSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#10B981" c2="#0EA5E9" prefix="cnmr">
+    <rect x="5" y="7" width="18" height="14" rx="3" fill="#FFF" fillOpacity="0.22" stroke="#FFF" strokeWidth="1.4" />
+    <text x="14" y="17.2" textAnchor="middle" fill="#FFF" fontSize="9.4" fontWeight="900" fontFamily="sans-serif">
+      123
+    </text>
+    <path d="M7.5 8.5h13" stroke="#FEF08A" strokeWidth="1.8" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorEditRowSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#6366F1" c2="#EC4899" prefix="cedr">
+    <rect x="5" y="8" width="18" height="12" rx="3" fill="#FFF" fillOpacity="0.24" stroke="#FFF" strokeWidth="1.4" />
+    <path d="M8.5 14h6.5M16.5 11.5l3 2.5-3 2.5" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="9.5" cy="10.2" r="1.1" fill="#FFF" />
+  </GradTile>
+);
+
+export const ColorDelPrevWordSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#FB7185" c2="#BE123C" prefix="cdpw">
+    <path d="M12 8.5H21.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H12L7 14l5-5.5Z" fill="#FFF" fillOpacity="0.94" />
+    <path d="M13 11.5l-2.5 2.5 2.5 2.5M16.5 11.5l-2.5 2.5 2.5 2.5" stroke="#BE123C" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorDelNextWordSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#F97316" c2="#B91C1C" prefix="cdnw">
+    <path d="M16 8.5H6.5A1.5 1.5 0 0 0 5 10v8a1.5 1.5 0 0 0 1.5 1.5H16l5-5.5-5-5.5Z" fill="#FFF" fillOpacity="0.94" />
+    <path d="M11 11.5l2.5 2.5-2.5 2.5M14.5 11.5l2.5 2.5-2.5 2.5" stroke="#B91C1C" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorRefreshSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#06B6D4" c2="#2563EB" prefix="crfh">
+    <path d="M19.5 14a5.5 5.5 0 1 1-1.6-3.9L20 12" stroke="#FFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M20 7.5V12h-4.5" stroke="#FEF08A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorLockSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#F59E0B" c2="#B45309" prefix="clck">
+    <path d="M10 12V9.5a4 4 0 0 1 8 0V12" stroke="#FFF" strokeWidth="2.2" strokeLinecap="round" />
+    <rect x="7.5" y="12" width="13" height="9.5" rx="2.5" fill="#FFF" />
+    <circle cx="14" cy="16.7" r="1.6" fill="#B45309" />
+  </GradTile>
+);
+
+export const ColorUnlockSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#34D399" c2="#0F766E" prefix="culk">
+    <path d="M10 12V9.5a4 4 0 0 1 7.6-1.6" stroke="#FFF" strokeWidth="2.2" strokeLinecap="round" />
+    <rect x="7.5" y="12" width="13" height="9.5" rx="2.5" fill="#FFF" />
+    <circle cx="14" cy="16.7" r="1.6" fill="#0F766E" />
+  </GradTile>
+);
+
+export const ColorEyeOffSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#64748B" c2="#334155" prefix="ceof">
+    <path d="M5.5 14s3.2-5 8.5-5 8.5 5 8.5 5-3.2 5-8.5 5-8.5-5-8.5-5Z" stroke="#FFF" strokeWidth="1.9" />
+    <circle cx="14" cy="14" r="2.2" fill="#FEF08A" />
+    <path d="M6.5 21.5l15-15" stroke="#FB7185" strokeWidth="2.3" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorCheckSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#22C55E" c2="#047857" prefix="cchk">
+    <circle cx="14" cy="14" r="8" fill="#FFF" fillOpacity="0.2" stroke="#FFF" strokeWidth="1.6" />
+    <path d="M9.8 14.3l2.9 2.9 5.8-6.2" stroke="#FFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorCloseSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#F43F5E" c2="#9F1239" prefix="ccls">
+    <circle cx="14" cy="14" r="8" fill="#FFF" fillOpacity="0.18" stroke="#FFF" strokeWidth="1.6" />
+    <path d="M10.5 10.5l7 7M17.5 10.5l-7 7" stroke="#FFF" strokeWidth="2.5" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorPlusSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#38BDF8" c2="#0284C7" prefix="cpls">
+    <path d="M14 7.5v13M7.5 14h13" stroke="#FFF" strokeWidth="2.8" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorMinusSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#FB923C" c2="#C2410C" prefix="cmns">
+    <path d="M7.5 14h13" stroke="#FFF" strokeWidth="2.8" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorMaximizeSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#0EA5E9" c2="#6366F1" prefix="cmxz">
+    <path d="M7 11V7h4M17 7h4v4M21 17v4h-4M11 21H7v-4" stroke="#FFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorCommandSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#8B5CF6" c2="#4338CA" prefix="ccmd">
+    <path d="M18 6a2.5 2.5 0 0 0-2.5 2.5v11a2.5 2.5 0 1 0 2.5-2.5h-8a2.5 2.5 0 1 0 2.5 2.5v-11A2.5 2.5 0 1 0 10 11h8a2.5 2.5 0 0 0 0-5Z" stroke="#FFF" strokeWidth="1.9" />
+  </GradTile>
+);
+
+export const ColorTypeSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#EC4899" c2="#7E22CE" prefix="ctyp">
+    <path d="M7.5 9V7h13v2M14 7v14M11 21h6" stroke="#FFF" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorMicOffSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#F43F5E" c2="#64748B" prefix="cmco">
+    <rect x="11" y="6" width="6" height="10" rx="3" fill="#FFF" fillOpacity="0.9" />
+    <path d="M8.5 13.5a5.5 5.5 0 0 0 11 0M14 19v2.5" stroke="#FFF" strokeWidth="1.9" strokeLinecap="round" />
+    <path d="M6.5 21.5l15-15" stroke="#FEF08A" strokeWidth="2.3" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorBellSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#FBBF24" c2="#F97316" prefix="cbel">
+    <path d="M14 6a5 5 0 0 0-5 5v3.5L7.2 17h13.6L19 14.5V11a5 5 0 0 0-5-5Z" fill="#FFF" />
+    <path d="M12.2 19.5a2 2 0 0 0 3.6 0" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorMoonSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#312E81" c2="#6366F1" prefix="cmon">
+    <path d="M18.5 15.8A6.5 6.5 0 1 1 12.2 7a5.2 5.2 0 0 0 6.3 8.8Z" fill="#FEF08A" />
+    <circle cx="19" cy="8.5" r="1.2" fill="#FFF" />
+  </GradTile>
+);
+
+export const ColorSunSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#FDE047" c2="#F97316" prefix="csun">
+    <circle cx="14" cy="14" r="4.2" fill="#FFF" />
+    <path d="M14 6v2M14 20v2M6 14h2M20 14h2M8.4 8.4l1.4 1.4M18.2 18.2l1.4 1.4M19.6 8.4l-1.4 1.4M9.8 18.2l-1.4 1.4" stroke="#FFF" strokeWidth="2" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorSlidersSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#14B8A6" c2="#4F46E5" prefix="csld">
+    <path d="M7 9.5h14M7 14h14M7 18.5h14" stroke="#FFF" strokeWidth="1.9" strokeLinecap="round" />
+    <circle cx="10.5" cy="9.5" r="2.1" fill="#FEF08A" />
+    <circle cx="17.5" cy="14" r="2.1" fill="#67E8F9" />
+    <circle cx="12.5" cy="18.5" r="2.1" fill="#FBCFE8" />
+  </GradTile>
+);
+
+export const ColorDownloadSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#0EA5E9" c2="#0F766E" prefix="cdwl">
+    <path d="M14 6.5v10M10 13l4 4 4-4M7.5 20.5h13" stroke="#FFF" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorUploadSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#22C55E" c2="#0284C7" prefix="cupl">
+    <path d="M14 17.5v-10M10 11l4-4 4 4M7.5 20.5h13" stroke="#FFF" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorLinkSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#3B82F6" c2="#06B6D4" prefix="clnk">
+    <path d="M12.2 15.8l3.6-3.6M10.2 18.4l-1.6 1.6a3 3 0 0 1-4.2-4.2l3-3a3 3 0 0 1 4.2 0M17.8 9.6l1.6-1.6a3 3 0 0 1 4.2 4.2l-3 3a3 3 0 0 1-4.2 0" transform="translate(0 -0.5) scale(0.95)" stroke="#FFF" strokeWidth="2.1" strokeLinecap="round" />
+  </GradTile>
+);
+
+export const ColorMailSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#EC4899" c2="#2563EB" prefix="cmal">
+    <rect x="6" y="8" width="16" height="12" rx="2.4" fill="#FFF" />
+    <path d="M7.2 9.5l6.8 5.2 6.8-5.2" stroke="#DB2777" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </GradTile>
+);
+
+export const ColorMusicSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#A855F7" c2="#F43F5E" prefix="cmsc">
+    <path d="M12 18V8.5l8-1.5v9.5" stroke="#FFF" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="9.8" cy="18.2" r="2.3" fill="#FEF08A" />
+    <circle cx="17.8" cy="16.8" r="2.3" fill="#67E8F9" />
+  </GradTile>
+);
+
+export const ColorSendSvg: React.FC<IconProps> = ({ className }) => (
+  <GradTile className={className} c1="#10B981" c2="#2563EB" prefix="csnd">
+    <path d="M21 7L6.5 12.8l5.8 2.4L14.7 21 21 7Z" fill="#FFF" stroke="#FFF" strokeWidth="1" strokeLinejoin="round" />
+    <path d="M12.3 15.2L21 7" stroke="#0284C7" strokeWidth="1.6" strokeLinecap="round" />
+  </GradTile>
+);
+

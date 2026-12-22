@@ -103,14 +103,14 @@ import {
 } from '../../utils/layoutRules';
 import { downloadJsonFile, fileToDataUrl } from '../../utils/storage';
 import {
-  ANIMATED_SVG_STYLE_PRESETS,
-  BUILTIN_LOTTIE_ICON_PRESETS,
-  generateStylizedPngOrWebpDataUrl,
-  KeyIconRenderer,
-  PNG_ICON_STYLE_PRESETS,
-  SVG_ICON_STYLE_PRESETS,
-  WEBP_ICON_STYLE_PRESETS,
-} from '../KeyIconRenderer';
+  getRecommendedLottieIconsForKey,
+  getRecommendedStaticIconsForKey,
+  KEY_ICON_ANIMATION_PRESETS,
+  KEY_ICON_COLOR_SWATCHES,
+  KeyIconCategoryTab,
+  resolveKeyIconCategoryTab,
+} from '../../utils/keyIconCatalog';
+import { KeyIconRenderer } from '../KeyIconRenderer';
 import { ThemeBackgroundLayer } from '../ThemeBackgroundLayer';
 
 interface LayoutEditorStudioTabProps {
@@ -325,6 +325,8 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
   );
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
+  const [iconCategoryTab, setIconCategoryTab] = useState<KeyIconCategoryTab>('static');
+  const [staticIconSearch, setStaticIconSearch] = useState('');
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -1211,38 +1213,51 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
     }));
   };
 
-  const handleApplyIconFormatAndStyle = (
-    format: KeyIconFormat,
-    styleId: string,
-    customIconData?: string
-  ) => {
-    const iconName =
+  const handleApplyStaticKeyIcon = (iconId: string) => {
+    mutateSelectedKey((k) => ({
+      ...k,
+      iconFormat: 'svg',
+      iconStyleId: undefined,
+      iconName: iconId,
+      iconData: undefined,
+      iconAnimation: undefined,
+    }));
+  };
+
+  const handleApplyKeyIconAnimation = (animId: string) => {
+    const fallbackName =
       selectedKey?.iconName ||
       findFunctionKeyPresetById(resolvedFuncId)?.iconName ||
       'sparkle';
-
-    let nextData = customIconData;
-    if (!nextData) {
-      if (format === 'png' || format === 'webp') {
-        nextData = generateStylizedPngOrWebpDataUrl(iconName, format, styleId);
-      } else if (format === 'lottie_json') {
-        const lottiePreset =
-          BUILTIN_LOTTIE_ICON_PRESETS.find((p) => p.id === styleId) ||
-          BUILTIN_LOTTIE_ICON_PRESETS[0];
-        nextData = lottiePreset.json;
-      } else {
-        nextData = undefined;
-      }
-    }
-
     mutateSelectedKey((k) => ({
       ...k,
-      iconFormat: format,
-      iconStyleId: styleId,
-      iconName,
-      iconData: nextData,
+      iconFormat: animId === 'none' ? 'svg' : 'animated_svg',
+      iconAnimation: animId === 'none' ? undefined : animId,
+      iconName: k.iconName || fallbackName,
+      iconStyleId: k.iconFormat === 'lottie_json' ? undefined : k.iconStyleId,
+      iconData: k.iconFormat === 'lottie_json' ? undefined : k.iconData,
     }));
   };
+
+  const handleApplyLottieKeyIcon = (styleId: string, json: string) => {
+    const fallbackName =
+      selectedKey?.iconName ||
+      findFunctionKeyPresetById(resolvedFuncId)?.iconName ||
+      'sparkle';
+    mutateSelectedKey((k) => ({
+      ...k,
+      iconFormat: 'lottie_json',
+      iconStyleId: styleId,
+      iconName: k.iconName || fallbackName,
+      iconData: json,
+      iconAnimation: undefined,
+    }));
+  };
+
+  useEffect(() => {
+    if (!selectedKey?.id) return;
+    setIconCategoryTab(resolveKeyIconCategoryTab(selectedKey.iconFormat));
+  }, [selectedKey?.id]);
 
   const handleCustomIconFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1335,17 +1350,44 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
   const afterCharRules: KeyAfterCharRule[] = activeBehavior.afterCharRules ?? [];
   const beforeNextCharRules: KeyBeforeNextCharRule[] = activeBehavior.beforeNextCharRules ?? [];
 
-  const selectedIconFormat: KeyIconFormat = selectedKey?.iconFormat || 'svg';
-  const formatStyleList =
-    selectedIconFormat === 'png'
-      ? PNG_ICON_STYLE_PRESETS
-      : selectedIconFormat === 'webp'
-      ? WEBP_ICON_STYLE_PRESETS
-      : selectedIconFormat === 'animated_svg'
-      ? ANIMATED_SVG_STYLE_PRESETS
-      : selectedIconFormat === 'svg'
-      ? SVG_ICON_STYLE_PRESETS
-      : [];
+  const iconKeyContext = useMemo(
+    () => ({
+      role: selectedKey?.role,
+      tapAction: selectedKey?.tapAction,
+      longPressAction: selectedKey?.longPressAction,
+      label: selectedKey?.label,
+      functionKeyId: selectedKey?.functionKeyId,
+    }),
+    [
+      selectedKey?.role,
+      selectedKey?.tapAction,
+      selectedKey?.longPressAction,
+      selectedKey?.label,
+      selectedKey?.functionKeyId,
+    ]
+  );
+
+  const recommendedStaticIcons = useMemo(
+    () => getRecommendedStaticIconsForKey(iconKeyContext),
+    [iconKeyContext]
+  );
+
+  const filteredStaticIcons = useMemo(() => {
+    const q = staticIconSearch.trim().toLowerCase();
+    if (!q) return recommendedStaticIcons;
+    return recommendedStaticIcons.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.id.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.keywords.some((kw) => kw.toLowerCase().includes(q))
+    );
+  }, [recommendedStaticIcons, staticIconSearch]);
+
+  const recommendedLottieIcons = useMemo(
+    () => getRecommendedLottieIconsForKey(iconKeyContext),
+    [iconKeyContext]
+  );
 
   return (
     <div
@@ -2299,6 +2341,9 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                 iconOffsetX={key.iconOffsetX}
                                 iconOffsetY={key.iconOffsetY}
                                 iconAlpha={key.iconAlpha}
+                                iconColor={key.iconColor}
+                                iconGrayscale={key.iconGrayscale}
+                                iconAnimation={key.iconAnimation}
                                 className="w-full h-full"
                               />
                             </span>
@@ -2316,6 +2361,9 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                 iconOffsetX={key.iconOffsetX}
                                 iconOffsetY={key.iconOffsetY}
                                 iconAlpha={key.iconAlpha}
+                                iconColor={key.iconColor}
+                                iconGrayscale={key.iconGrayscale}
+                                iconAnimation={key.iconAnimation}
                                 className="w-4 h-4 shrink-0"
                               />
                             )}
@@ -3529,14 +3577,14 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                             </label>
                           </div>
 
-                          {/* Sub-option 2: Key Icon (5 Formats x 10 Stylish Presets = 50!) */}
-                          <div className={`${GLASS_SUBCARD} p-2.5 space-y-2`}>
+                          {/* Sub-option 2: Key Icon (Static & Animated) */}
+                          <div className={`${GLASS_SUBCARD} p-2.5 space-y-2.5`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                                 <Sparkles className="w-4 h-4 text-blue-600" />
                                 Key Icon
                               </span>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => iconFileRef.current?.click()}
@@ -3545,7 +3593,12 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                   <Upload className="w-3.5 h-3.5" />
                                   Upload Icon
                                 </button>
-                                {(selectedKey.iconName || selectedKey.iconData) && (
+                                {(selectedKey.iconName ||
+                                  selectedKey.iconData ||
+                                  selectedKey.iconStyleId ||
+                                  selectedKey.iconColor ||
+                                  selectedKey.iconGrayscale ||
+                                  selectedKey.iconAnimation) && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -3554,9 +3607,12 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                         iconName: undefined,
                                         iconData: undefined,
                                         iconStyleId: undefined,
+                                        iconColor: undefined,
+                                        iconGrayscale: undefined,
+                                        iconAnimation: undefined,
                                       }))
                                     }
-                                    className="min-h-[26px] px-1.5 py-1 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold"
+                                    className="min-h-[26px] px-2 py-1 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold"
                                   >
                                     Clear
                                   </button>
@@ -3564,127 +3620,277 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                               </div>
                             </div>
 
-                            {/* Format Selector Tabs */}
-                            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                            {/* Only 2 Categories: Static & Animated */}
+                            <div
+                              className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80"
+                              role="tablist"
+                              aria-label="Key Icon Categories"
+                            >
                               {(
                                 [
-                                  { id: 'svg', label: 'SVG (10)' },
-                                  { id: 'png', label: 'PNG (10)' },
-                                  { id: 'animated_svg', label: 'Animated Icon (10)' },
-                                  { id: 'lottie_json', label: 'Lottie JSON (10)' },
-                                  { id: 'webp', label: 'WebP (10)' },
-                                ] as Array<{ id: KeyIconFormat; label: string }>
-                              ).map((fmt) => (
-                                <button
-                                  key={fmt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    const firstId =
-                                      fmt.id === 'png'
-                                        ? PNG_ICON_STYLE_PRESETS[0].id
-                                        : fmt.id === 'webp'
-                                        ? WEBP_ICON_STYLE_PRESETS[0].id
-                                        : fmt.id === 'animated_svg'
-                                        ? ANIMATED_SVG_STYLE_PRESETS[0].id
-                                        : fmt.id === 'lottie_json'
-                                        ? BUILTIN_LOTTIE_ICON_PRESETS[0].id
-                                        : SVG_ICON_STYLE_PRESETS[0].id;
-                                    handleApplyIconFormatAndStyle(fmt.id, firstId);
-                                  }}
-                                  className={`shrink-0 min-h-[28px] px-2 py-0.5 rounded-xl text-xs font-bold transition-colors ${
-                                    selectedIconFormat === fmt.id
-                                      ? 'text-white bg-blue-600 border border-blue-700'
-                                      : 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50'
-                                  }`}
-                                >
-                                  {fmt.label}
-                                </button>
-                              ))}
+                                  { id: 'static', label: 'Static' },
+                                  { id: 'animated', label: 'Animated' },
+                                ] as Array<{ id: KeyIconCategoryTab; label: string }>
+                              ).map((tab) => {
+                                const active = iconCategoryTab === tab.id;
+                                return (
+                                  <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    data-testid={`key-icon-tab-${tab.id}`}
+                                    onClick={() => setIconCategoryTab(tab.id)}
+                                    className={`min-h-[30px] px-3 py-1 rounded-lg text-xs font-extrabold transition-all ${
+                                      active
+                                        ? 'text-white bg-blue-600 shadow-sm'
+                                        : 'bg-transparent text-slate-700 hover:bg-white/80'
+                                    }`}
+                                  >
+                                    {tab.label}
+                                  </button>
+                                );
+                              })}
                             </div>
 
-                            {/* 10 Stylized Options Grid for Chosen Format */}
-                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                              {selectedIconFormat === 'lottie_json'
-                                ? BUILTIN_LOTTIE_ICON_PRESETS.map((lt) => {
-                                    const active = selectedKey.iconStyleId === lt.id;
-                                    return (
-                                      <button
-                                        key={lt.id}
-                                        type="button"
-                                        onClick={() =>
-                                          handleApplyIconFormatAndStyle(
-                                            'lottie_json',
-                                            lt.id,
-                                            lt.json
-                                          )
+                            {iconCategoryTab === 'static' ? (
+                              <div className="space-y-2.5">
+                                {/* Icon Color + B&W Filter Controls */}
+                                <div className="rounded-xl bg-white/85 border border-slate-200/90 p-2 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-[11px] font-extrabold text-slate-800">
+                                        Icon Color
+                                      </span>
+                                      <input
+                                        type="color"
+                                        aria-label="Key icon color"
+                                        value={selectedKey.iconColor || '#0ea5e9'}
+                                        onChange={(e) =>
+                                          mutateSelectedKey((k) => ({
+                                            ...k,
+                                            iconColor: e.target.value,
+                                          }))
                                         }
-                                        className={`min-h-[30px] p-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
-                                          active
-                                            ? 'bg-sky-50 border-blue-500 ring-2 ring-blue-300'
-                                            : 'bg-white/85 border-white hover:bg-white'
-                                        }`}
-                                      >
-                                        <KeyIconRenderer
-                                          iconFormat="lottie_json"
-                                          iconData={lt.json}
-                                          className="w-6 h-6"
+                                        className="w-7 h-6 rounded border border-slate-300 bg-white cursor-pointer p-0.5"
+                                      />
+                                      {selectedKey.iconColor && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            mutateSelectedKey((k) => ({
+                                              ...k,
+                                              iconColor: undefined,
+                                            }))
+                                          }
+                                          className="px-1.5 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold"
+                                        >
+                                          Reset
+                                        </button>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      data-testid="key-icon-bw-toggle"
+                                      aria-pressed={Boolean(selectedKey.iconGrayscale)}
+                                      onClick={() =>
+                                        mutateSelectedKey((k) => ({
+                                          ...k,
+                                          iconGrayscale: !k.iconGrayscale,
+                                        }))
+                                      }
+                                      className={`min-h-[26px] px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
+                                        selectedKey.iconGrayscale
+                                          ? 'bg-slate-900 text-white border-slate-900'
+                                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      B&amp;W Filter {selectedKey.iconGrayscale ? 'ON' : 'OFF'}
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                                    {KEY_ICON_COLOR_SWATCHES.map((swatch) => {
+                                      const active = (selectedKey.iconColor || '') === swatch.value;
+                                      return (
+                                        <button
+                                          key={swatch.label}
+                                          type="button"
+                                          title={swatch.label}
+                                          aria-label={`Color ${swatch.label}`}
+                                          onClick={() =>
+                                            mutateSelectedKey((k) => ({
+                                              ...k,
+                                              iconColor: swatch.value || undefined,
+                                            }))
+                                          }
+                                          className={`shrink-0 w-5 h-5 rounded-full border-2 transition-transform ${
+                                            active
+                                              ? 'border-blue-600 scale-110 ring-1 ring-blue-300'
+                                              : 'border-slate-300 hover:scale-105'
+                                          }`}
+                                          style={{
+                                            background: swatch.value
+                                              ? swatch.value
+                                              : 'conic-gradient(#e2e8f0, #cbd5e1, #f8fafc, #e2e8f0)',
+                                          }}
                                         />
-                                        <span className="text-[10px] font-bold text-slate-800 truncate w-full text-center">
-                                          {lt.label}
-                                        </span>
-                                      </button>
-                                    );
-                                  })
-                                : formatStyleList.map((preset) => {
-                                    const active = selectedKey.iconStyleId === preset.id;
-                                    const fnIconName =
-                                      selectedKey.iconName ||
-                                      findFunctionKeyPresetById(resolvedFuncId)?.iconName ||
-                                      'sparkle';
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* Search static icons */}
+                                <input
+                                  type="text"
+                                  value={staticIconSearch}
+                                  onChange={(e) => setStaticIconSearch(e.target.value)}
+                                  placeholder="Search icons for this key..."
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-400"
+                                />
+
+                                {/* Contextual Static Icons Grid */}
+                                <div className="max-h-56 overflow-y-auto pr-0.5 grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                                  {filteredStaticIcons.map((item) => {
+                                    const active =
+                                      selectedKey.iconFormat !== 'lottie_json' &&
+                                      selectedKey.iconName === item.id;
                                     return (
                                       <button
-                                        key={preset.id}
+                                        key={item.id}
                                         type="button"
-                                        onClick={() =>
-                                          handleApplyIconFormatAndStyle(selectedIconFormat, preset.id)
-                                        }
-                                        className={`min-h-[30px] p-1 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-all ${
+                                        title={item.label}
+                                        onClick={() => handleApplyStaticKeyIcon(item.id)}
+                                        className={`relative min-h-[48px] p-1 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-all ${
                                           active
                                             ? 'bg-sky-50 border-blue-500 ring-2 ring-blue-300'
-                                            : 'bg-white/85 border-white hover:bg-white'
+                                            : item.recommended
+                                            ? 'bg-indigo-50/60 border-indigo-200 hover:bg-white'
+                                            : 'bg-white/85 border-slate-200/80 hover:bg-white'
                                         }`}
                                       >
-                                        {selectedIconFormat === 'png' ||
-                                        selectedIconFormat === 'webp' ? (
+                                        {item.recommended && !active && (
                                           <span
-                                            className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold shadow-sm border"
-                                            style={{
-                                              background: `linear-gradient(145deg, ${preset.from}, ${preset.to})`,
-                                              color: preset.textColor || '#fff',
-                                              borderColor: preset.border || 'rgba(255,255,255,0.75)',
-                                            }}
-                                          >
-                                            <KeyIconRenderer
-                                              iconFormat="svg"
-                                              iconName={fnIconName}
-                                              className="w-4 h-4"
-                                            />
-                                          </span>
-                                        ) : (
-                                          <KeyIconRenderer
-                                            iconFormat={selectedIconFormat}
-                                            iconStyleId={preset.id}
-                                            iconName={fnIconName}
-                                            className="w-4 h-4"
+                                            className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500"
+                                            aria-hidden="true"
                                           />
                                         )}
-                                        <span className="text-[10px] font-bold text-slate-800 truncate w-full text-center">
-                                          {preset.label}
+                                        <KeyIconRenderer
+                                          iconFormat="svg"
+                                          iconName={item.id}
+                                          iconColor={selectedKey.iconColor}
+                                          iconGrayscale={selectedKey.iconGrayscale}
+                                          className="w-4 h-4"
+                                        />
+                                        <span className="text-[9px] font-bold text-slate-700 truncate w-full text-center leading-tight">
+                                          {item.label}
                                         </span>
                                       </button>
                                     );
                                   })}
-                            </div>
+                                  {filteredStaticIcons.length === 0 && (
+                                    <div className="col-span-full py-4 text-center text-xs font-semibold text-slate-500">
+                                      No icons match &ldquo;{staticIconSearch}&rdquo;
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-3">
+                                {/* Animation Presets */}
+                                <div className="space-y-1.5">
+                                  <span className="text-[11px] font-extrabold text-slate-800 block">
+                                    Animation Style
+                                  </span>
+                                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                                    {KEY_ICON_ANIMATION_PRESETS.map((preset) => {
+                                      const currentAnim =
+                                        selectedKey.iconFormat === 'lottie_json'
+                                          ? ''
+                                          : selectedKey.iconAnimation || 'none';
+                                      const active = currentAnim === preset.id;
+                                      const previewIconName =
+                                        selectedKey.iconName ||
+                                        findFunctionKeyPresetById(resolvedFuncId)?.iconName ||
+                                        'sparkle';
+                                      return (
+                                        <button
+                                          key={preset.id}
+                                          type="button"
+                                          title={preset.desc}
+                                          onClick={() => handleApplyKeyIconAnimation(preset.id)}
+                                          className={`min-h-[48px] p-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
+                                            active
+                                              ? 'bg-sky-50 border-blue-500 ring-2 ring-blue-300'
+                                              : 'bg-white/85 border-slate-200/80 hover:bg-white'
+                                          }`}
+                                        >
+                                          <KeyIconRenderer
+                                            iconFormat={preset.id === 'none' ? 'svg' : 'animated_svg'}
+                                            iconName={previewIconName}
+                                            iconColor={selectedKey.iconColor}
+                                            iconGrayscale={selectedKey.iconGrayscale}
+                                            iconAnimation={preset.id}
+                                            className="w-4 h-4"
+                                          />
+                                          <span className="text-[10px] font-bold text-slate-800 truncate w-full text-center">
+                                            {preset.label}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* Lottie icon section */}
+                                <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold text-slate-900">
+                                      Lottie icon
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      {recommendedLottieIcons.length} animated JSON
+                                    </span>
+                                  </div>
+                                  <div className="max-h-56 overflow-y-auto pr-0.5 grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                                    {recommendedLottieIcons.map((lt) => {
+                                      const active =
+                                        selectedKey.iconFormat === 'lottie_json' &&
+                                        selectedKey.iconStyleId === lt.id;
+                                      return (
+                                        <button
+                                          key={lt.id}
+                                          type="button"
+                                          onClick={() => handleApplyLottieKeyIcon(lt.id, lt.json)}
+                                          className={`relative min-h-[54px] p-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all ${
+                                            active
+                                              ? 'bg-sky-50 border-blue-500 ring-2 ring-blue-300'
+                                              : lt.recommended
+                                              ? 'bg-indigo-50/60 border-indigo-200 hover:bg-white'
+                                              : 'bg-white/85 border-slate-200/80 hover:bg-white'
+                                          }`}
+                                        >
+                                          {lt.recommended && !active && (
+                                            <span
+                                              className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-indigo-500"
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                          <KeyIconRenderer
+                                            iconFormat="lottie_json"
+                                            iconData={lt.json}
+                                            iconGrayscale={selectedKey.iconGrayscale}
+                                            className="w-6 h-6"
+                                          />
+                                          <span className="text-[9px] font-bold text-slate-800 truncate w-full text-center leading-tight">
+                                            {lt.label}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
 
                             {/* Key Icon Scale, Position (Left/Right/Up/Down) & Alpha Controls */}
                             <div className="rounded-xl bg-white/80 border border-violet-200/80 p-2.5 space-y-2.5">
