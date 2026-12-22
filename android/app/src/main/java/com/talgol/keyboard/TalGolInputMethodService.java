@@ -987,6 +987,9 @@ public class TalGolInputMethodService extends InputMethodService {
         ) {
             mainHandler.post(() -> {
                 if (imeWebView == null) return;
+                if (!floating && !floatingActive && floatingTouchableRect.isEmpty()) {
+                    return;
+                }
                 boolean modeChanged = (floatingActive != floating);
                 floatingActive = floating;
 
@@ -1045,6 +1048,9 @@ public class TalGolInputMethodService extends InputMethodService {
         ) {
             mainHandler.post(() -> {
                 if (imeWebView == null) return;
+                if (!active && !overlayPanelActive && overlayKbRect.isEmpty() && overlayPanelRect.isEmpty()) {
+                    return;
+                }
                 boolean modeChanged = (overlayPanelActive != active);
                 overlayPanelActive = active;
 
@@ -1185,7 +1191,8 @@ public class TalGolInputMethodService extends InputMethodService {
                 int maxTotal = Math.round(screenH * 0.85f);
                 int targetTotal = Math.min(maxTotal, computed + dockedOverlayExtraPx);
                 ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
-                if (Math.abs(computed - currentDockedHeightPx) >= 2 || (lp != null && Math.abs(lp.height - targetTotal) >= 2)) {
+                int deadbandPx = dockedOverlayExtraPx > 0 ? Math.round(16 * density) : 2;
+                if (Math.abs(computed - currentDockedHeightPx) >= deadbandPx || (lp != null && Math.abs(lp.height - targetTotal) >= deadbandPx)) {
                     currentDockedHeightPx = computed;
                     if (lp != null && lp.height != targetTotal) {
                         lp.height = targetTotal;

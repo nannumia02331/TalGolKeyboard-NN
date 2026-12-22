@@ -1852,7 +1852,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         requestAnimationFrame(() => {
           const inp =
             field === 'bangla' ? banglishPanelBnInputRef.current : banglishPanelEnInputRef.current;
-          if (inp) {
+          if (inp && document.activeElement === inp) {
             isProgrammaticSelectionRef.current = true;
             inp.setSelectionRange(nextCursor, nextCursor);
             requestAnimationFrame(() => {
@@ -2031,7 +2031,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         requestAnimationFrame(() => {
           const inp =
             field === 'bangla' ? banglishPanelBnInputRef.current : banglishPanelEnInputRef.current;
-          if (inp) {
+          if (inp && document.activeElement === inp) {
             isProgrammaticSelectionRef.current = true;
             inp.setSelectionRange(nextCursor, nextCursor);
             requestAnimationFrame(() => {
@@ -4214,6 +4214,16 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [banglishAddDraft, pendingRankBoost]);
 
+  const banglishDraftOpen = Boolean(banglishAddDraft);
+  const lockedDockedHeightWhileDialogRef = useRef<number | null>(null);
+  const lastDockedOverlayActiveRef = useRef<boolean>(false);
+  const lastOverlayResetSentRef = useRef<boolean>(false);
+  const cachedBanglishPlacementRef = useRef<{
+    vh: number;
+    kbTop: number | null;
+    placement: ReturnType<typeof computeBanglishDialogPlacement>;
+  } | null>(null);
+
   const syncFloatingToAndroid = useCallback(() => {
     if (!imeOnlyMode) return;
     const conn = getNativeImeConnection();
@@ -4222,22 +4232,51 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     const banglishOpen = Boolean(banglishAddDraftRef.current) && !keyboardHidden;
     const panel = banglishOpen ? banglishPanelRef.current : null;
 
-    // Never expand SoftInputWindow to fullscreen for docked dialogs.
-    conn.setDockedPanelOverlayBounds?.(false, 0, 0, 0, 0, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
+    // Never expand SoftInputWindow to fullscreen for docked dialogs (send clear only once).
+    if (!lastOverlayResetSentRef.current) {
+      lastOverlayResetSentRef.current = true;
+      conn.setDockedPanelOverlayBounds?.(false, 0, 0, 0, 0, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
+    }
 
     if (!state.settings.floatingMode || keyboardHidden) {
       conn.setFloatingBounds?.(false, 0, 0, 0, 0, window.innerWidth, window.innerHeight);
       if (!keyboardHidden && !state.settings.floatingMode && box) {
         const extraBar = resizeInlineOpen ? 128 : 0;
-        conn.setDockedHeight?.(box.offsetHeight + extraBar, window.innerHeight);
-        conn.setDockedDialogOverlayHeight?.(banglishOpen, banglishOpen ? 192 : 0);
+        const measuredH = box.offsetHeight + extraBar;
+        if (banglishOpen) {
+          // Freeze the docked keyboard height while Banglish Dictionary is open so typing
+          // Bengali glyphs or changing suggestions never oscillates the Android SoftInputWindow.
+          if (lockedDockedHeightWhileDialogRef.current === null) {
+            lockedDockedHeightWhileDialogRef.current = measuredH;
+            conn.setDockedHeight?.(measuredH, window.innerHeight);
+          }
+          if (!lastDockedOverlayActiveRef.current) {
+            lastDockedOverlayActiveRef.current = true;
+            conn.setDockedDialogOverlayHeight?.(true, 192);
+          }
+        } else {
+          lockedDockedHeightWhileDialogRef.current = null;
+          conn.setDockedHeight?.(measuredH, window.innerHeight);
+          if (lastDockedOverlayActiveRef.current) {
+            lastDockedOverlayActiveRef.current = false;
+            conn.setDockedDialogOverlayHeight?.(false, 0);
+          }
+        }
       } else {
-        conn.setDockedDialogOverlayHeight?.(false, 0);
+        lockedDockedHeightWhileDialogRef.current = null;
+        if (lastDockedOverlayActiveRef.current) {
+          lastDockedOverlayActiveRef.current = false;
+          conn.setDockedDialogOverlayHeight?.(false, 0);
+        }
       }
       return;
     }
 
-    conn.setDockedDialogOverlayHeight?.(false, 0);
+    lockedDockedHeightWhileDialogRef.current = null;
+    if (lastDockedOverlayActiveRef.current) {
+      lastDockedOverlayActiveRef.current = false;
+      conn.setDockedDialogOverlayHeight?.(false, 0);
+    }
     if (!box) return;
     const r = box.getBoundingClientRect();
     let left = r.left;
@@ -4266,12 +4305,15 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   useLayoutEffect(() => {
     if (!imeOnlyMode) return;
+    if (!banglishDraftOpen) {
+      lockedDockedHeightWhileDialogRef.current = null;
+    }
     syncFloatingToAndroid();
-  }, [imeOnlyMode, banglishAddDraft, keyboardHidden, state.settings.floatingMode, syncFloatingToAndroid]);
+  }, [imeOnlyMode, banglishDraftOpen, keyboardHidden, state.settings.floatingMode, syncFloatingToAndroid]);
 
   useLayoutEffect(() => {
-    const banglishOpen = Boolean(banglishAddDraft);
-    if (!banglishOpen) {
+    if (!banglishDraftOpen) {
+      cachedBanglishPlacementRef.current = null;
       setBanglishDockedReady(false);
       return;
     }
@@ -4298,9 +4340,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       window.removeEventListener('resize', checkReady);
       window.clearTimeout(fallbackId);
     };
-  }, [imeOnlyMode, state.settings.floatingMode, banglishAddDraft]);
+  }, [imeOnlyMode, state.settings.floatingMode, banglishDraftOpen]);
 
-  const banglishDraftOpen = Boolean(banglishAddDraft);
   useEffect(() => {
     if (!banglishDraftOpen) return;
     if (imeOnlyMode && !state.settings.floatingMode && !banglishDockedReady) return;
@@ -4322,7 +4363,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     window.__talgolSyncOverlayBounds = syncAndRefresh;
     const id = requestAnimationFrame(() => syncFloatingToAndroid());
     const needFloatingSyncTimers =
-      state.settings.floatingMode && Boolean(banglishAddDraftRef.current);
+      state.settings.floatingMode && banglishDraftOpen;
     const t1 = needFloatingSyncTimers
       ? window.setTimeout(() => syncAndRefresh(), 60)
       : null;
@@ -4332,12 +4373,15 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     const onResize = () => syncAndRefresh();
     window.addEventListener('resize', onResize);
     const box = keyboardBoxRef.current;
-    const panel = state.settings.floatingMode && banglishAddDraftRef.current
+    const panel = state.settings.floatingMode && banglishDraftOpen
       ? banglishPanelRef.current
       : null;
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
+        if (!state.settings.floatingMode && banglishAddDraftRef.current) {
+          return;
+        }
         syncFloatingToAndroid();
       });
       if (box) ro.observe(box);
@@ -4357,7 +4401,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     imeOnlyMode,
     syncFloatingToAndroid,
     floatingRect,
-    banglishAddDraft,
+    banglishDraftOpen,
     pendingRankBoost,
     activeLayout.id,
     effectiveSize,
@@ -5007,18 +5051,32 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             </div>
           )}
           {(() => {
-            const kbRect = keyboardBoxRef.current?.getBoundingClientRect();
-            const kbTop = kbRect ? kbRect.top : null;
-            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-
-            const banglishPlacement = computeBanglishDialogPlacement(
-              vh,
-              kbTop,
-              12,
-              24,
-              148
-            );
             const renderBanglishDockedAboveKb = imeOnlyMode && !state.settings.floatingMode;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            let banglishPlacement: ReturnType<typeof computeBanglishDialogPlacement>;
+            if (banglishAddDraft && !renderBanglishDockedAboveKb) {
+              const kbRect = keyboardBoxRef.current?.getBoundingClientRect();
+              const kbTop = kbRect ? kbRect.top : null;
+              const prevCached = cachedBanglishPlacementRef.current;
+              if (
+                prevCached &&
+                prevCached.vh === vh &&
+                (prevCached.kbTop === kbTop ||
+                  (prevCached.kbTop !== null &&
+                    kbTop !== null &&
+                    Math.abs(prevCached.kbTop - kbTop) < 8))
+              ) {
+                banglishPlacement = prevCached.placement;
+              } else {
+                banglishPlacement = computeBanglishDialogPlacement(vh, kbTop, 12, 24, 148);
+                cachedBanglishPlacementRef.current = { vh, kbTop, placement: banglishPlacement };
+              }
+            } else {
+              banglishPlacement = cachedBanglishPlacementRef.current?.placement ?? {
+                topPadding: 12,
+                maxHeight: 220,
+              };
+            }
 
             const closeBanglishDialog = () => {
               clearPendingAddWord();
@@ -5070,6 +5128,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         ref={banglishPanelEnInputRef}
                         type="text"
                         inputMode={imeOnlyMode ? 'none' : undefined}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
                         data-testid="banglish-panel-en-input"
                         value={banglishAddDraft.banglish}
                         onFocus={(e) => {
@@ -5101,7 +5163,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           );
                         }}
                         placeholder="e.g. gch"
-                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none ${
+                        className={`w-full h-[30px] leading-tight rounded-xl border px-2.5 text-xs font-semibold text-slate-900 focus:outline-none ${
                           banglishPanelActiveField === 'banglish'
                             ? 'border-teal-600 bg-white ring-2 ring-teal-500/20'
                             : 'border-slate-300 bg-slate-50/80'
@@ -5121,6 +5183,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         ref={banglishPanelBnInputRef}
                         type="text"
                         inputMode={imeOnlyMode ? 'none' : undefined}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
                         data-testid="banglish-panel-bn-input"
                         value={banglishAddDraft.bangla}
                         onFocus={(e) => {
@@ -5152,7 +5218,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           );
                         }}
                         placeholder="বাংলা লিখুন"
-                        className={`w-full rounded-xl border px-2.5 py-1 text-xs font-bold text-teal-950 focus:outline-none ${
+                        className={`w-full h-[30px] leading-tight rounded-xl border px-2.5 text-xs font-bold text-teal-950 focus:outline-none ${
                           banglishPanelActiveField === 'bangla'
                             ? 'border-teal-600 bg-white ring-2 ring-teal-500/25'
                             : 'border-teal-300 bg-teal-50/35'
