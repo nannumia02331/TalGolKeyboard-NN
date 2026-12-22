@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Layers, X } from 'lucide-react';
 import {
+  KeyboardLayout,
   LONG_PRESS_ACTIONS,
   LongPressAction,
 } from '../../types/keyboard';
@@ -10,6 +11,7 @@ import {
   getLongPressActionGroup,
   LongPressActionGroup,
 } from '../../data/functionKeyCatalog';
+import { SelectLayoutsToSwitchModal } from './SelectLayoutsToSwitchModal';
 
 export const LP_GROUP_STYLE: Record<
   LongPressActionGroup,
@@ -52,6 +54,12 @@ export const LP_GROUP_STYLE: Record<
   },
 };
 
+export interface LayoutSwitchPickerConfig {
+  layouts: KeyboardLayout[];
+  selectedIds: string[];
+  onChangeSelectedIds: (nextIds: string[]) => void;
+}
+
 export interface ThematicLongPressActionPickerProps {
   value: LongPressAction;
   onChange: (action: LongPressAction) => void;
@@ -59,6 +67,7 @@ export interface ThematicLongPressActionPickerProps {
   testId?: string;
   listTestId?: string;
   title?: string;
+  layoutSwitchConfig?: LayoutSwitchPickerConfig;
 }
 
 export const ThematicLongPressActionPicker: React.FC<
@@ -71,14 +80,16 @@ export const ThematicLongPressActionPicker: React.FC<
     testId = 'thematic-long-press-picker',
     listTestId = 'thematic-long-press-list',
     title = 'Select Long Press Action',
+    layoutSwitchConfig,
   }) => {
     const [open, setOpen] = useState(false);
+    const [switchModalOpen, setSwitchModalOpen] = useState(false);
     const currentGroup = getLongPressActionGroup(value);
     const currentLabel = formatLongPressActionLabel(value);
     const activeStyle = LP_GROUP_STYLE[currentGroup];
 
     return (
-      <div data-testid={testId} className="relative">
+      <div data-testid={testId} className="relative space-y-1">
         <button
           type="button"
           aria-expanded={open}
@@ -97,6 +108,23 @@ export const ThematicLongPressActionPicker: React.FC<
             <ChevronDown className="w-3.5 h-3.5 text-amber-700 shrink-0" />
           )}
         </button>
+
+        {value === 'Open layout switcher' && layoutSwitchConfig && (
+          <button
+            type="button"
+            data-testid="edit-switch-layouts-btn"
+            onClick={() => setSwitchModalOpen(true)}
+            className="w-full min-h-[26px] px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold flex items-center justify-between gap-1 transition-colors"
+          >
+            <span className="flex items-center gap-1 truncate">
+              <Layers className="w-3 h-3 shrink-0" />
+              <span className="truncate">Select layouts to switch</span>
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-black shrink-0">
+              {layoutSwitchConfig.selectedIds.length}
+            </span>
+          </button>
+        )}
 
         {open &&
           typeof document !== 'undefined' &&
@@ -153,6 +181,9 @@ export const ThematicLongPressActionPicker: React.FC<
                               onClick={() => {
                                 onChange(act);
                                 setOpen(false);
+                                if (act === 'Open layout switcher' && layoutSwitchConfig) {
+                                  setSwitchModalOpen(true);
+                                }
                               }}
                               className={`min-h-[26px] px-2 py-1 rounded-lg border text-[11px] font-bold leading-none flex items-center justify-between gap-1 whitespace-nowrap transition-all ${
                                 isSelected ? grpStyle.activeRow : grpStyle.row
@@ -175,6 +206,16 @@ export const ThematicLongPressActionPicker: React.FC<
             </div>,
             document.body
           )}
+
+        {layoutSwitchConfig && (
+          <SelectLayoutsToSwitchModal
+            open={switchModalOpen}
+            layouts={layoutSwitchConfig.layouts}
+            selectedIds={layoutSwitchConfig.selectedIds}
+            onClose={() => setSwitchModalOpen(false)}
+            onSave={(nextIds) => layoutSwitchConfig.onChangeSelectedIds(nextIds)}
+          />
+        )}
       </div>
     );
   }

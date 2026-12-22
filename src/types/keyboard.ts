@@ -1298,6 +1298,16 @@ export interface KeyGestureBinding {
   right?: KeyGestureSlot;
 }
 
+export interface KeyboardSwipeBinding {
+  id: string;
+  layoutId: string;
+  applyToAllLayouts?: boolean;
+  up?: KeyGestureSlot;
+  down?: KeyGestureSlot;
+  left?: KeyGestureSlot;
+  right?: KeyGestureSlot;
+}
+
 export type SuggestionToolId =
   | 'voice_lang'
   | 'voice_mic'
@@ -1433,6 +1443,10 @@ export interface AppSettings {
   deskBarCursorGestureEnabled?: boolean;
   keyboardGesturesEnabled?: boolean;
   keyboardGestures?: KeyGestureBinding[];
+  keyboardFullSwipeEnabled?: boolean;
+  keyboardFullSwipeDistancePx?: number;
+  keyboardFullSwipes?: KeyboardSwipeBinding[];
+  layoutSwitchSelectedIds?: string[];
   suggestionToolOrder?: SuggestionToolId[];
   taskMenuOrder?: string[];
   hiddenSuggestionTools?: string[];

@@ -3108,6 +3108,18 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                               <ThematicLongPressActionPicker
                                 compact
                                 value={selectedKey.longPressAction}
+                                layoutSwitchConfig={{
+                                  layouts: state.layouts,
+                                  selectedIds: state.settings.layoutSwitchSelectedIds ?? [],
+                                  onChangeSelectedIds: (nextIds) =>
+                                    onUpdateState((prev) => ({
+                                      ...prev,
+                                      settings: {
+                                        ...prev.settings,
+                                        layoutSwitchSelectedIds: nextIds,
+                                      },
+                                    })),
+                                }}
                                 onChange={(action) =>
                                   mutateSelectedKey((k) => ({
                                     ...k,
@@ -4292,6 +4304,18 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                               </span>
                               <ThematicLongPressActionPicker
                                 value={selectedKey.longPressAction}
+                                layoutSwitchConfig={{
+                                  layouts: state.layouts,
+                                  selectedIds: state.settings.layoutSwitchSelectedIds ?? [],
+                                  onChangeSelectedIds: (nextIds) =>
+                                    onUpdateState((prev) => ({
+                                      ...prev,
+                                      settings: {
+                                        ...prev.settings,
+                                        layoutSwitchSelectedIds: nextIds,
+                                      },
+                                    })),
+                                }}
                                 onChange={(action) =>
                                   mutateSelectedKey((k) => ({
                                     ...k,

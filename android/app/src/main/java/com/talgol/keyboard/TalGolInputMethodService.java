@@ -19,8 +19,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethod;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -45,6 +47,8 @@ public class TalGolInputMethodService extends InputMethodService {
     private boolean overlayPanelActive = false;
     private boolean selectionMode = false;
     private boolean ultraSelectActive = false;
+    private boolean imePageLoaded = false;
+    private Boolean pendingInputStartedRestart = null;
     private int currentDockedHeightPx = 0;
     private int dockedOverlayExtraPx = 0;
     private final Rect floatingTouchableRect = new Rect();
@@ -53,6 +57,68 @@ public class TalGolInputMethodService extends InputMethodService {
     private final Rect overlayPanelRect = new Rect();
     private final Rect prevOverlayKbRect = new Rect();
     private final Rect prevOverlayPanelRect = new Rect();
+
+    private int getDefaultDockedHeightPx() {
+        return Math.round(350 * getResources().getDisplayMetrics().density);
+    }
+
+    private void ensureImeVisibleAndSized(boolean resetOverlayState) {
+        ensureTransparentImeWindow();
+        if (imeWebView == null) return;
+        if (resetOverlayState && (overlayPanelActive || dockedOverlayExtraPx > 0)) {
+            overlayPanelActive = false;
+            dockedOverlayExtraPx = 0;
+            overlayKbRect.setEmpty();
+            overlayPanelRect.setEmpty();
+            prevOverlayKbRect.setEmpty();
+            prevOverlayPanelRect.setEmpty();
+        }
+        int dockedHeight = currentDockedHeightPx > 0 ? currentDockedHeightPx : getDefaultDockedHeightPx();
+        if (imeWebView.getVisibility() != View.VISIBLE) {
+            imeWebView.setVisibility(View.VISIBLE);
+        }
+        try {
+            imeWebView.onResume();
+            imeWebView.resumeTimers();
+        } catch (Exception ignored) {
+        }
+        applyOverlayWindowExpansion(floatingActive || overlayPanelActive, dockedHeight);
+        if (!floatingActive && !overlayPanelActive) {
+            ViewGroup.LayoutParams lp = imeWebView.getLayoutParams();
+            int targetH = Math.max(getDefaultDockedHeightPx() / 2, dockedHeight + dockedOverlayExtraPx);
+            if (lp == null) {
+                imeWebView.setLayoutParams(new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        targetH
+                ));
+            } else if (lp.height <= 0 || lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.height = targetH;
+                imeWebView.setLayoutParams(lp);
+            }
+        }
+        imeWebView.requestLayout();
+        imeWebView.invalidate();
+        View root = imeWebView.getRootView();
+        if (root != null) {
+            root.requestLayout();
+        }
+    }
+
+    private void notifyInputStarted(boolean restarting) {
+        if (imeWebView == null) return;
+        if (!imePageLoaded) {
+            pendingInputStartedRestart = restarting;
+            return;
+        }
+        mainHandler.post(() -> {
+            if (imeWebView != null && imePageLoaded) {
+                imeWebView.evaluateJavascript(
+                        "window.__talgolInputStarted && window.__talgolInputStarted(" + restarting + ");",
+                        null
+                );
+            }
+        });
+    }
 
     private void ensureTransparentImeWindow() {
         if (getWindow() != null && getWindow().getWindow() != null) {
@@ -220,6 +286,34 @@ public class TalGolInputMethodService extends InputMethodService {
                 WebResourceResponse local = LocalAssetHelper.intercept(TalGolInputMethodService.this, request);
                 return local != null ? local : super.shouldInterceptRequest(view, request);
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                imePageLoaded = true;
+                if (pendingInputStartedRestart != null) {
+                    boolean restartFlag = pendingInputStartedRestart;
+                    pendingInputStartedRestart = null;
+                    notifyInputStarted(restartFlag);
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Recover if the OS killed the background WebView renderer so the keyboard always returns.
+                imePageLoaded = false;
+                if (imeWebView == view) {
+                    imeWebView = null;
+                }
+                mainHandler.post(() -> {
+                    try {
+                        View newView = onCreateInputView();
+                        setInputView(newView);
+                    } catch (Exception ignored) {
+                    }
+                });
+                return true;
+            }
         });
 
         imeWebView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -239,15 +333,51 @@ public class TalGolInputMethodService extends InputMethodService {
             }
         });
 
+        imePageLoaded = false;
         imeWebView.loadUrl(LocalAssetHelper.IME_URL);
         ensureTransparentImeWindow();
         return imeWebView;
     }
 
     @Override
+    public boolean onEvaluateInputViewShown() {
+        if (super.onEvaluateInputViewShown()) {
+            return true;
+        }
+        EditorInfo info = getCurrentInputEditorInfo();
+        return info != null && info.inputType != EditorInfo.TYPE_NULL;
+    }
+
+    @Override
+    public boolean onShowInputRequested(int flags, boolean configChange) {
+        if (super.onShowInputRequested(flags, configChange)) {
+            return true;
+        }
+        if ((flags & (InputMethod.SHOW_EXPLICIT | InputMethod.SHOW_FORCED)) != 0) {
+            return true;
+        }
+        EditorInfo info = getCurrentInputEditorInfo();
+        return info != null && info.inputType != EditorInfo.TYPE_NULL;
+    }
+
+    @Override
+    public void onStartInput(EditorInfo attribute, boolean restarting) {
+        super.onStartInput(attribute, restarting);
+        if (!restarting && (overlayPanelActive || dockedOverlayExtraPx > 0)) {
+            ensureImeVisibleAndSized(true);
+        }
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        ensureImeVisibleAndSized(false);
+    }
+
+    @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        ensureTransparentImeWindow();
+        ensureImeVisibleAndSized(!restarting);
         if (!restarting) {
             ultraSelectActive = false;
             if (selectionMode) {
@@ -256,12 +386,23 @@ public class TalGolInputMethodService extends InputMethodService {
             }
         }
         captureCurrentSystemClip(true);
-        if (imeWebView != null) {
-            final boolean isRestart = restarting;
-            imeWebView.evaluateJavascript(
-                    "window.__talgolInputStarted && window.__talgolInputStarted(" + isRestart + ");",
-                    null
-            );
+        notifyInputStarted(restarting);
+    }
+
+    @Override
+    public void onFinishInputView(boolean finishingInput) {
+        super.onFinishInputView(finishingInput);
+        if (overlayPanelActive || dockedOverlayExtraPx > 0) {
+            overlayPanelActive = false;
+            dockedOverlayExtraPx = 0;
+            overlayKbRect.setEmpty();
+            overlayPanelRect.setEmpty();
+            prevOverlayKbRect.setEmpty();
+            prevOverlayPanelRect.setEmpty();
+            if (imeWebView != null && !floatingActive) {
+                int dockedHeight = currentDockedHeightPx > 0 ? currentDockedHeightPx : getDefaultDockedHeightPx();
+                applyOverlayWindowExpansion(false, dockedHeight);
+            }
         }
     }
 

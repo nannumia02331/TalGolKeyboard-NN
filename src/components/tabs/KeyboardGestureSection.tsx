@@ -360,6 +360,12 @@ export const KeyboardGestureSection: React.FC<KeyboardGestureSectionProps> = ({
                             testId={`gesture-action-picker-${dir}`}
                             listTestId={`gesture-action-list-${dir}`}
                             title={`${title} · Long Press Action List`}
+                            layoutSwitchConfig={{
+                              layouts: state.layouts,
+                              selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                              onChangeSelectedIds: (nextIds) =>
+                                updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                            }}
                             onChange={(act) => updateSlot(dir, { action: act })}
                           />
 

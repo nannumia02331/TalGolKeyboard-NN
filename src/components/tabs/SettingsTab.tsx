@@ -26,6 +26,7 @@ import {
 import { ExtraRowsSettingsSection } from './ExtraRowsSettingsSection';
 import { ShortcutsSettingsSection } from './ShortcutsSettingsSection';
 import { KeyboardGestureSection } from './KeyboardGestureSection';
+import { KeyboardSwipeSection } from './KeyboardSwipeSection';
 import { SuggestionBarOrderAndEmojiSection } from './SuggestionBarOrderAndEmojiSection';
 import { TransitionSettingsSection } from './TransitionSettingsSection';
 import { ThematicLongPressActionPicker } from '../ui/ThematicLongPressActionPicker';
@@ -1108,6 +1109,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         onUpdateState={onUpdateState}
         focusNonce={shortcutsFocusNonce}
       />
+
+      {/* Long Keyboard Swipe Activity (Above Key Swipe Activity) */}
+      <KeyboardSwipeSection state={state} onUpdateState={onUpdateState} />
 
       {/* Keyboard Gesture (4-Direction Swipe Functions per Key) */}
       <KeyboardGestureSection state={state} onUpdateState={onUpdateState} />

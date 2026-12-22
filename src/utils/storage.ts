@@ -209,6 +209,14 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
         INITIAL_TALGOL_STATE.settings.keyboardGesturesEnabled,
       keyboardGestures:
         partial.settings?.keyboardGestures ?? INITIAL_TALGOL_STATE.settings.keyboardGestures,
+      keyboardFullSwipeEnabled:
+        partial.settings?.keyboardFullSwipeEnabled ?? false,
+      keyboardFullSwipeDistancePx:
+        partial.settings?.keyboardFullSwipeDistancePx ?? 88,
+      keyboardFullSwipes:
+        partial.settings?.keyboardFullSwipes ?? [],
+      layoutSwitchSelectedIds:
+        partial.settings?.layoutSwitchSelectedIds ?? [],
       suggestionToolOrder: normalizeSuggestionOrder(partial.settings?.suggestionToolOrder),
       emojiFontPreset:
         partial.settings?.emojiFontPreset ?? INITIAL_TALGOL_STATE.settings.emojiFontPreset,

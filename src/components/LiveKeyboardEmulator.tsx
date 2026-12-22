@@ -164,8 +164,16 @@ import {
   resolvePreferredMainLayoutId,
   resolveSpacebarSwipeAction,
   saveLastLanguageLayoutId,
-  switchWithinLayoutCategory,
 } from '../utils/languageLayoutSwitch';
+import {
+  KEYBOARD_SWIPE_REPEAT_DELAY_MS,
+  clampKeyboardSwipeDistancePx,
+  getNextSelectedSwitchLayout,
+  getStrictBnEnPairNextLayout,
+  getSwipeDirection,
+  isRepeatableKeyboardSwipeAction,
+  resolveKeyboardSwipeSlot,
+} from '../utils/keyboardSwipeAndSwitch';
 import { formatLongPressActionLabel } from '../data/functionKeyCatalog';
 import {
   buildSamplePreviewPoints,
@@ -599,8 +607,32 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     spaceSwiped: boolean;
     longPressActivated: boolean;
     longPressSwipeUsed: boolean;
+    keyboardSwiped?: boolean;
     captured: boolean;
   } | null>(null);
+  const fullKeyboardSwipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startedOnSpace: boolean;
+    triggered: boolean;
+    repeatDelayTimer: number | null;
+    repeatIntervalTimer: number | null;
+  } | null>(null);
+  const clearFullKeyboardSwipe = useCallback(() => {
+    const cur = fullKeyboardSwipeRef.current;
+    if (!cur) return;
+    if (cur.repeatDelayTimer !== null) {
+      window.clearTimeout(cur.repeatDelayTimer);
+    }
+    if (cur.repeatIntervalTimer !== null) {
+      window.clearInterval(cur.repeatIntervalTimer);
+    }
+    fullKeyboardSwipeRef.current = null;
+  }, []);
+  useEffect(() => {
+    return () => clearFullKeyboardSwipe();
+  }, [clearFullKeyboardSwipe]);
   const deskBarGestureRef = useRef<{
     pointerId: number;
     startX: number;
@@ -2895,10 +2927,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           setResizeInlineOpen((r) => !r);
           break;
         case 'SWITCH_NEXT_LANG': {
-          const next = getNextLanguageLayout(state.layouts, activeLayout.id, {
-            savedLastLangId: lastLanguageLayoutIdRef.current || loadLastLanguageLayoutId(),
-            preferredDefaultMainId: state.settings.defaultLayouts.main,
-          });
+          const next = getStrictBnEnPairNextLayout(
+            state.layouts,
+            activeLayout.id,
+            state.settings.defaultLayouts,
+            lastLanguageLayoutIdRef.current || loadLastLanguageLayoutId()
+          );
           if (next) {
             if (isMainLanguageLayout(next)) {
               lastLanguageLayoutIdRef.current = next.id;
@@ -2934,13 +2968,14 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           setActiveSubPanel((p) => (p === 'layout_picker' ? 'none' : 'layout_picker'));
           break;
         case 'Open layout switcher': {
-          const result = switchWithinLayoutCategory(
+          const result = getNextSelectedSwitchLayout(
             state.layouts,
             activeLayout.id,
+            state.settings.layoutSwitchSelectedIds,
             state.settings.defaultLayouts
           );
           if (result) {
-            const { nextLayout, updatedDefaultLayouts } = result;
+            const { nextLayout, updatedDefaultLayouts, updatedBengaliDefault } = result;
             onUpdateState((prev) => ({
               ...prev,
               settings: {
@@ -2957,7 +2992,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             }
             setCurrentLayoutId(nextLayout.id);
             onChangeActivePreviewLayout?.(nextLayout.id);
-            showToast(`Switched to ${nextLayout.name} (Default)`);
+            showToast(
+              updatedBengaliDefault
+                ? `Switched to ${nextLayout.name} (Bengali Default)`
+                : `Switched to ${nextLayout.name}`
+            );
           } else {
             showToast(`No other layout in this category`);
             setActiveSubPanel((p) => (p === 'layout_picker' ? 'none' : 'layout_picker'));
@@ -4017,6 +4056,9 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     if (longPressTriggeredRef.current) return;
 
     if (g && g.keyId === key.id) {
+      if (g.keyboardSwiped) {
+        return;
+      }
       if (g.spaceSwiped) {
         return;
       }
@@ -4430,7 +4472,95 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     [getStageSize, imeOnlyMode, onUpdateState, syncFloatingToAndroid]
   );
 
+  const handleMatrixPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    setIsPointerDownMatrix(true);
+    clearFullKeyboardSwipe();
+    if (!state.settings.keyboardFullSwipeEnabled) return;
+    const target = e.target as HTMLElement | null;
+    const startedOnSpace = Boolean(target?.closest('[data-key-role="space"]'));
+    fullKeyboardSwipeRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startedOnSpace,
+      triggered: false,
+      repeatDelayTimer: null,
+      repeatIntervalTimer: null,
+    };
+  };
+
+  const handleMatrixPointerEnd = () => {
+    setIsPointerDownMatrix(false);
+    clearFullKeyboardSwipe();
+    window.setTimeout(() => setTrailPoints([]), 240);
+  };
+
   const handleMatrixPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const kbs = fullKeyboardSwipeRef.current;
+    if (
+      state.settings.keyboardFullSwipeEnabled &&
+      kbs &&
+      kbs.pointerId === e.pointerId &&
+      !kbs.triggered
+    ) {
+      const dx = e.clientX - kbs.startX;
+      const dy = e.clientY - kbs.startY;
+      const dist = Math.hypot(dx, dy);
+      const minDist = clampKeyboardSwipeDistancePx(state.settings.keyboardFullSwipeDistancePx);
+      if (dist >= minDist) {
+        const dir = getSwipeDirection(dx, dy);
+        const spaceHorizontalSwipeOn =
+          kbs.startedOnSpace &&
+          (dir === 'left' || dir === 'right') &&
+          (state.settings.spacebarSwipeEnabled ?? state.settings.spacebarCursorSwipe !== false);
+        if (!spaceHorizontalSwipeOn) {
+          const slot = resolveKeyboardSwipeSlot(
+            state.settings.keyboardFullSwipes,
+            activeLayout.id,
+            dir
+          );
+          if (slot) {
+            kbs.triggered = true;
+            clearPointerTimers();
+            if (keyGesturePointerRef.current) {
+              keyGesturePointerRef.current.keyboardSwiped = true;
+              keyGesturePointerRef.current.spaceSwiped = false;
+            }
+            const arrow = dir === 'up' ? '↑' : dir === 'down' ? '↓' : dir === 'left' ? '←' : '→';
+            const label =
+              slot.action && slot.action !== 'None'
+                ? formatLongPressActionLabel(slot.action)
+                : slot.customText || '';
+            const runSlotAction = () => {
+              if (slot.action && slot.action !== 'None') {
+                executeAction(slot.action);
+              } else if (slot.customText) {
+                insertStringAtCursor(slot.customText);
+              }
+            };
+            playKeySound(effectiveSound, state.customSounds, undefined, activeTheme.keyStyle.tapSoundId);
+            runSlotAction();
+            showToast(`${arrow} ${label}`);
+            setPopupKey(null);
+
+            if (isRepeatableKeyboardSwipeAction(slot.action)) {
+              const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
+              kbs.repeatDelayTimer = window.setTimeout(() => {
+                if (fullKeyboardSwipeRef.current !== kbs) return;
+                kbs.repeatIntervalTimer = window.setInterval(() => {
+                  if (fullKeyboardSwipeRef.current !== kbs) {
+                    clearFullKeyboardSwipe();
+                    return;
+                  }
+                  runSlotAction();
+                }, repeatMs);
+              }, KEYBOARD_SWIPE_REPEAT_DELAY_MS);
+            }
+          }
+        }
+      }
+    }
+
     if (!state.effect.swipeTrailEnabled || !isPointerDownMatrix || !matrixRef.current) return;
     const rect = matrixRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -8708,13 +8838,14 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             {/* Keyboard Key Matrix */}
             <div
               ref={matrixRef}
-            onPointerDown={() => setIsPointerDownMatrix(true)}
-            onPointerUp={() => {
-              setIsPointerDownMatrix(false);
-              window.setTimeout(() => setTrailPoints([]), 240);
-            }}
+            onPointerDown={handleMatrixPointerDown}
+            onPointerUp={handleMatrixPointerEnd}
+            onPointerCancel={handleMatrixPointerEnd}
             onPointerLeave={() => {
               setIsPointerDownMatrix(false);
+              if (!keyGesturePointerRef.current?.captured) {
+                clearFullKeyboardSwipe();
+              }
               setTrailPoints([]);
             }}
             onPointerMove={handleMatrixPointerMove}
@@ -9337,6 +9468,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                               ? 'Space'
                               : key.role || 'Key')
                           }
+                          data-key-role={key.role || 'char'}
                           onPointerDown={(e) => handleKeyPointerDown(key, e, isScrollableEditRow, rIdx, keyIdx)}
                           onPointerMove={(e) => handleKeyPointerMove(key, e)}
                           onPointerUp={(e) => handleKeyPointerUp(key, e)}

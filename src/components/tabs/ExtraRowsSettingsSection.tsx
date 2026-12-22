@@ -421,6 +421,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       testId="numrow-long-press-picker"
                       listTestId="numrow-long-press-list"
                       title="Select Long Press Action"
+                      layoutSwitchConfig={{
+                        layouts: state.layouts,
+                        selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                        onChangeSelectedIds: (nextIds) =>
+                          updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                      }}
                       onChange={(act) =>
                         updateNumKey(selectedNumKey.id, {
                           longPressAction: act,
@@ -706,6 +712,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       testId="editrow-tap-action-picker"
                       listTestId="editrow-tap-action-list"
                       title="Select Tap Action"
+                      layoutSwitchConfig={{
+                        layouts: state.layouts,
+                        selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                        onChangeSelectedIds: (nextIds) =>
+                          updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                      }}
                       onChange={(act) =>
                         updateEditKey(selectedEditKey.id, {
                           tapAction: act,
@@ -723,6 +735,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                       testId="editrow-long-press-picker"
                       listTestId="editrow-long-press-list"
                       title="Select Long Press Action"
+                      layoutSwitchConfig={{
+                        layouts: state.layouts,
+                        selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                        onChangeSelectedIds: (nextIds) =>
+                          updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                      }}
                       onChange={(act) =>
                         updateEditKey(selectedEditKey.id, {
                           longPressAction: act,
