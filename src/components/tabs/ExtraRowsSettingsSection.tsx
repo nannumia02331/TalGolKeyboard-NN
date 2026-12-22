@@ -461,8 +461,8 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                     <input
                       type="range"
                       data-testid="numrow-key-width-slider"
-                      min={20}
-                      max={110}
+                      min={8}
+                      max={120}
                       value={selectedNumKey.widthPx ?? 34}
                       onChange={(e) =>
                         updateNumKey(selectedNumKey.id, {
@@ -473,12 +473,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                     />
                     <input
                       type="number"
-                      min={20}
-                      max={110}
+                      min={8}
+                      max={120}
                       value={selectedNumKey.widthPx ?? 34}
                       onChange={(e) =>
                         updateNumKey(selectedNumKey.id, {
-                          widthPx: Math.max(20, Math.min(110, Number(e.target.value) || 34)),
+                          widthPx: Math.max(8, Math.min(120, Number(e.target.value) || 8)),
                         })
                       }
                       className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-mono-tabular text-right"
@@ -790,7 +790,7 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                     <input
                       type="range"
                       data-testid="editrow-button-width-slider"
-                      min={24}
+                      min={8}
                       max={120}
                       value={selectedEditKey.widthPx ?? 48}
                       onChange={(e) =>
@@ -802,12 +802,12 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
                     />
                     <input
                       type="number"
-                      min={24}
+                      min={8}
                       max={120}
                       value={selectedEditKey.widthPx ?? 48}
                       onChange={(e) =>
                         updateEditKey(selectedEditKey.id, {
-                          widthPx: Math.max(24, Math.min(120, Number(e.target.value) || 48)),
+                          widthPx: Math.max(8, Math.min(120, Number(e.target.value) || 8)),
                         })
                       }
                       className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-xs font-mono-tabular text-right"

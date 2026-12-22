@@ -776,6 +776,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                             testId={`spacebar-short-${row.dir}-picker`}
                             listTestId={`spacebar-short-${row.dir}-list`}
                             title={`Short Press ${row.dir === 'left' ? 'Left' : 'Right'} Swipe Action`}
+                            layoutSwitchConfig={{
+                              layouts: state.layouts,
+                              selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                              onChangeSelectedIds: (nextIds) =>
+                                updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                            }}
                             onChange={row.onChange}
                           />
                         </div>
@@ -898,6 +904,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                             testId={`spacebar-long-${row.dir}-picker`}
                             listTestId={`spacebar-long-${row.dir}-list`}
                             title={`Long Press ${row.dir === 'left' ? 'Left' : 'Right'} Swipe Action`}
+                            layoutSwitchConfig={{
+                              layouts: state.layouts,
+                              selectedIds: settings.layoutSwitchSelectedIds ?? [],
+                              onChangeSelectedIds: (nextIds) =>
+                                updateSettings({ layoutSwitchSelectedIds: nextIds }),
+                            }}
                             onChange={row.onChange}
                           />
                         </div>

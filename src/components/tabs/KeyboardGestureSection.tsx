@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Hand,
+  Layers,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -21,6 +22,8 @@ import {
 } from '../../types/keyboard';
 import { formatLongPressActionLabel } from '../../data/functionKeyCatalog';
 import { ThematicLongPressActionPicker } from '../ui/ThematicLongPressActionPicker';
+import { SelectSingleLayoutModal } from '../ui/SelectLayoutsToSwitchModal';
+import { resolveLayoutTypeOption } from '../../utils/layoutStudioLogic';
 
 interface KeyboardGestureSectionProps {
   state: TalGolState;
@@ -101,6 +104,7 @@ export const KeyboardGestureSection: React.FC<KeyboardGestureSectionProps> = ({
   const gestures = settings.keyboardGestures ?? DEFAULT_KEYBOARD_GESTURES;
 
   const [isOpen, setIsOpen] = useState(false);
+  const [layoutModalOpen, setLayoutModalOpen] = useState(false);
   const [selectedLayoutId, setSelectedLayoutId] = useState<string>(() => {
     const enLayout = state.layouts.find((l) => l.id === 'layout-en-qwerty');
     return enLayout?.id ?? settings.defaultLayouts.main ?? state.layouts[0]?.id ?? '';
@@ -245,23 +249,33 @@ export const KeyboardGestureSection: React.FC<KeyboardGestureSectionProps> = ({
                 <span className="text-xs font-bold text-sky-950">
                   ১. লেআউট বেছে নিয়ে যেকোনো Key সিলেক্ট করুন
                 </span>
-                <select
-                  value={activeLayout?.id ?? ''}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSelectedLayoutId(nextId);
-                    const nextLay = state.layouts.find((l) => l.id === nextId);
-                    const firstKey = nextLay?.rows[0]?.keys[0]?.id ?? '';
-                    setSelectedKeyId(firstKey);
-                  }}
-                  className="rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-500"
+                <button
+                  type="button"
+                  data-testid="key-swipe-select-layout-btn"
+                  onClick={() => setLayoutModalOpen(true)}
+                  className={`rounded-xl border-2 px-3 py-2 text-xs font-bold flex items-center justify-between gap-2 transition-all shadow-xs min-w-[190px] max-w-full ${
+                    activeLayout
+                      ? `${resolveLayoutTypeOption(activeLayout).cardThemeClass} text-slate-900`
+                      : 'border-sky-300 bg-white text-slate-800'
+                  }`}
                 >
-                  {state.layouts.map((lay) => (
-                    <option key={lay.id} value={lay.id}>
-                      {lay.name} ({lay.category})
-                    </option>
-                  ))}
-                </select>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span className="truncate font-extrabold">
+                      {activeLayout ? activeLayout.name : 'Select layouts'}
+                    </span>
+                    {activeLayout && (
+                      <span
+                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                          resolveLayoutTypeOption(activeLayout).badgeClass
+                        }`}
+                      >
+                        {resolveLayoutTypeOption(activeLayout).label}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                </button>
               </div>
 
               {activeLayout && (
@@ -448,6 +462,21 @@ export const KeyboardGestureSection: React.FC<KeyboardGestureSectionProps> = ({
           </div>
         </div>
       )}
+
+      <SelectSingleLayoutModal
+        open={layoutModalOpen}
+        layouts={state.layouts}
+        selectedId={activeLayout?.id ?? ''}
+        title="Select layouts"
+        testId="key-swipe-select-layouts-modal"
+        onClose={() => setLayoutModalOpen(false)}
+        onSelect={(nextId) => {
+          setSelectedLayoutId(nextId);
+          const nextLay = state.layouts.find((l) => l.id === nextId);
+          const firstKey = nextLay?.rows[0]?.keys[0]?.id ?? '';
+          setSelectedKeyId(firstKey);
+        }}
+      />
     </div>
   );
 };

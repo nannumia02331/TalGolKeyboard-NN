@@ -9362,13 +9362,16 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     return (
                       <div
                         key={key.id}
-                        className="relative flex items-center justify-center"
+                        className="relative flex items-center justify-center min-w-0"
                         style={{
                           flex: explicitWidthPx
                             ? `0 0 ${explicitWidthPx}px`
                             : isScrollableEditRow
                             ? '0 0 auto'
                             : `${widthFlex} 1 0%`,
+                          width: explicitWidthPx ? `${explicitWidthPx}px` : undefined,
+                          maxWidth: explicitWidthPx ? `${explicitWidthPx}px` : undefined,
+                          minWidth: explicitWidthPx ? 0 : undefined,
                           marginLeft:
                             (key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH > 0
                               ? `${(key.marginLeft ?? 0) + (mergedKeyStyle.marginLeftPx ?? 0) + extraH}px`
@@ -9475,12 +9478,20 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           onPointerCancel={handleKeyPointerCancel}
                           onPointerLeave={handleKeyPointerLeave}
                           onContextMenu={(e) => e.preventDefault()}
-                          className={`relative w-full ${
-                            keyPressFx !== 'none' ? 'overflow-visible' : 'overflow-hidden'
+                          className={`relative w-full min-w-0 ${
+                            keyPressFx !== 'none' && !explicitWidthPx ? 'overflow-visible' : 'overflow-hidden'
                           } flex flex-col items-center justify-center font-medium transition-all select-none ${
                             isScrollableEditRow ? '' : 'touch-none'
                           } ${animClass} ${
-                            isExtraEditRow ? 'px-2.5 min-w-[46px]' : ''
+                            isExtraEditRow
+                              ? explicitWidthPx
+                                ? explicitWidthPx >= 34
+                                  ? 'px-1 min-w-0'
+                                  : 'px-0 min-w-0'
+                                : 'px-2.5 min-w-[46px]'
+                              : explicitWidthPx
+                              ? 'px-0 min-w-0'
+                              : ''
                           } ${!isPressed ? 'hover:brightness-105' : ''} ${
                             isSelectedSizing ? 'ring-2 ring-teal-400' : ''
                           }`}
@@ -9708,7 +9719,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                                     />
                                   </span>
                                 )}
-                              <span className="relative z-10 flex items-center justify-center gap-1 truncate px-0.5 leading-none">
+                              <span
+                                className={`relative z-10 flex items-center justify-center gap-1 max-w-full min-w-0 overflow-hidden truncate leading-none ${
+                                  explicitWidthPx && explicitWidthPx < 24 ? 'px-0' : 'px-0.5'
+                                }`}
+                              >
                                 {(key.iconName || key.iconData || key.iconStyleId) &&
                                   key.iconScale !== 'full_cover' &&
                                   (isExtraEditRow &&
