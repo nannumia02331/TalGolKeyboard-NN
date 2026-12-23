@@ -264,6 +264,7 @@ import {
   VibrantClipboardSvg,
   VoiceWaveSvg,
 } from './SuggestionBarIcons';
+import { ColorPhoneSvg } from './ColorfulToolIcons';
 import { ThemeBackgroundLayer } from './ThemeBackgroundLayer';
 import { getThemeVariantKeyOverride, SchemeMotifStickerSvg } from './ThemeVariantRenderers';
 
@@ -7684,7 +7685,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                               }`}
                               title="Phone / Quick Panel"
                             >
-                              <Phone className={`w-3.5 h-3.5 ${iconStrokeClass}`} />
+                              {sugCfg.colorfulIcons ? (
+                                <ColorPhoneSvg className="w-4 h-4" />
+                              ) : (
+                                <Phone className={`w-3.5 h-3.5 ${iconStrokeClass}`} />
+                              )}
                             </button>
                           );
                         case 'themes':

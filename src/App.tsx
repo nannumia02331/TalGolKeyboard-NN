@@ -25,7 +25,6 @@ import { SizeTab } from './components/tabs/SizeTab';
 import { TalGolThemesTab } from './components/tabs/TalGolThemesTab';
 import { ThemeEditorStudioTab } from './components/tabs/ThemeEditorStudioTab';
 import { ThemeGeneratorTab } from './components/tabs/ThemeGeneratorTab';
-import { INITIAL_TALGOL_STATE } from './data/defaultData';
 import { HomeTab, TalGolState } from './types/keyboard';
 import { getNativeImeConnection, syncConfigToNativeAndroid } from './utils/androidBridge';
 import {
@@ -33,6 +32,7 @@ import {
   registerAndInjectCustomFonts,
 } from './utils/fontManager';
 import {
+  getFirstInstallTalGolState,
   loadTalGolState,
   mergeWithDefaults,
   resetTalGolState,
@@ -77,15 +77,16 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('mode') === 'ime';
 
-  const [state, setState] = useState<TalGolState>(INITIAL_TALGOL_STATE);
+  const [initialPreset] = useState<TalGolState>(() => getFirstInstallTalGolState());
+  const [state, setState] = useState<TalGolState>(initialPreset);
   const [hydrated, setHydrated] = useState(false);
-  const [showIntro, setShowIntro] = useState(true);
+  const [showIntro, setShowIntro] = useState<boolean>(!initialPreset.settings.skipIntro);
   const [activeTab, setActiveTab] = useState<HomeTab>('home');
   const [activePreviewLayoutId, setActivePreviewLayoutId] = useState<string>(() =>
     resolvePreferredMainLayoutId(
-      INITIAL_TALGOL_STATE.layouts,
+      initialPreset.layouts,
       loadLastLanguageLayoutId(),
-      INITIAL_TALGOL_STATE.settings.defaultLayouts.main
+      initialPreset.settings.defaultLayouts.main
     )
   );
   const [selectedKeyForSizing, setSelectedKeyForSizing] = useState<string | null>(null);
@@ -349,7 +350,7 @@ export default function App() {
     void saveTalGolState(fresh);
     syncConfigToNativeAndroid(fresh, { force: true });
     setActivePreviewLayoutId(fresh.settings.defaultLayouts.main);
-    setShowIntro(true);
+    setShowIntro(!fresh.settings.skipIntro);
     setActiveTab('home');
   };
 

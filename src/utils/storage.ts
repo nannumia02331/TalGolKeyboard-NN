@@ -1,15 +1,16 @@
 import {
   DEFAULT_LAYOUTS,
   DEFAULT_PANDORA_ANIMATED_CONFIG,
-  DEFAULT_SUGGESTION_TOOL_ORDER,
   INITIAL_TALGOL_STATE,
   READY_THEMES,
 } from '../data/defaultData';
-import { SuggestionToolId, TalGolState } from '../types/keyboard';
+import { FIRST_INSTALL_BACKUP_STATE } from '../data/firstInstallBackup';
+import { TalGolState } from '../types/keyboard';
 import { enforcePandoraClassicLimit } from './themePresetBundles';
 import { mergeAiVoiceHubConfig } from './aiVoiceHub';
 import { mergeKeyboardSceneEffectsConfig } from './keyboardSceneEffects';
 import { mergeSpacebarAquariumConfig } from './spacebarHopEffects';
+import { getEffectiveSuggestionToolOrder } from './layoutStudioLogic';
 
 const DB_NAME = 'talgol_keyboard_db';
 const STORE_NAME = 'state_store';
@@ -55,7 +56,7 @@ export async function loadTalGolState(): Promise<TalGolState> {
   } catch {
     // Ignore parse error
   }
-  return INITIAL_TALGOL_STATE;
+  return getFirstInstallTalGolState();
 }
 
 export async function saveTalGolState(state: TalGolState): Promise<void> {
@@ -93,28 +94,21 @@ export async function resetTalGolState(): Promise<TalGolState> {
   } catch {
     // Ignore
   }
-  return INITIAL_TALGOL_STATE;
+  return getFirstInstallTalGolState();
 }
 
-function normalizeSuggestionOrder(saved?: SuggestionToolId[]): SuggestionToolId[] {
-  if (!Array.isArray(saved) || saved.length === 0) {
-    return DEFAULT_SUGGESTION_TOOL_ORDER;
-  }
-  const validSet = new Set<SuggestionToolId>(DEFAULT_SUGGESTION_TOOL_ORDER);
-  const seen = new Set<SuggestionToolId>();
-  const ordered: SuggestionToolId[] = [];
-  for (const id of saved) {
-    if (validSet.has(id) && !seen.has(id)) {
-      seen.add(id);
-      ordered.push(id);
-    }
-  }
-  for (const id of DEFAULT_SUGGESTION_TOOL_ORDER) {
-    if (!seen.has(id)) {
-      ordered.push(id);
-    }
-  }
-  return ordered;
+export function getFirstInstallTalGolState(): TalGolState {
+  const fresh = mergeWithDefaults(FIRST_INSTALL_BACKUP_STATE);
+  return {
+    ...fresh,
+    effect: {
+      ...fresh.effect,
+      suggestionBarConfig: {
+        ...fresh.effect.suggestionBarConfig!,
+        colorfulIcons: true,
+      },
+    },
+  };
 }
 
 export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
@@ -220,7 +214,10 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
         partial.settings?.keyboardFullSwipes ?? [],
       layoutSwitchSelectedIds:
         partial.settings?.layoutSwitchSelectedIds ?? [],
-      suggestionToolOrder: normalizeSuggestionOrder(partial.settings?.suggestionToolOrder),
+      suggestionToolOrder: getEffectiveSuggestionToolOrder(
+        partial.settings?.suggestionToolOrder,
+        partial.settings?.customSuggestionTools
+      ),
       emojiFontPreset:
         partial.settings?.emojiFontPreset ?? INITIAL_TALGOL_STATE.settings.emojiFontPreset,
       customEmojiFontId:

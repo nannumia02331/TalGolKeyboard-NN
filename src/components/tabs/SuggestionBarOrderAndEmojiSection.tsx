@@ -1,20 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Calculator,
   Check,
   ChevronDown,
   ChevronUp,
-  ClipboardList,
-  Eraser,
-  Grid,
   GripVertical,
-  Home,
   LayoutGrid,
   ListOrdered,
-  Mic,
-  Palette,
-  PenTool,
-  Phone,
   Plus,
   RotateCcw,
   Smile,
@@ -24,13 +15,24 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  AppGearSvg,
+  CalcGemSvg,
+  ColorfulEmojiGifSvg,
+  EditNibSvg,
   EditPad2Svg,
+  EraserSparkSvg,
+  LayoutBlocksSvg,
+  MagicWandSvg,
   Numpad2BanglaSvg,
   NumpadGridSvg,
   ResizeKeyboardSvg,
   SymbolExtendedSvg,
   SymbolPrimarySvg,
+  ThemePaletteSvg,
+  VibrantClipboardSvg,
+  VoiceWaveSvg,
 } from '../SuggestionBarIcons';
+import { ColorPhoneSvg } from '../ColorfulToolIcons';
 import { DEFAULT_SUGGESTION_TOOL_ORDER } from '../../data/defaultData';
 import {
   CustomSuggestionToolItem,
@@ -75,25 +77,25 @@ const TOOL_META: Record<
   voice_mic: {
     label: 'Voice Input Mic',
     desc: 'Start / stop speech-to-text microphone',
-    icon: <Mic className="w-3.5 h-3.5" />,
+    icon: <VoiceWaveSvg className="w-4 h-4" />,
     badge: 'bg-emerald-50 text-emerald-700',
   },
   voice_eraser: {
     label: 'Voice Text Eraser',
     desc: 'Erase only newly voice-dictated text',
-    icon: <Eraser className="w-3.5 h-3.5" />,
+    icon: <EraserSparkSvg className="w-4 h-4" />,
     badge: 'bg-rose-50 text-rose-700',
   },
   emoji: {
     label: 'Emoji Panel',
     desc: 'Open full categorized emoji picker',
-    icon: <Smile className="w-3.5 h-3.5" />,
+    icon: <ColorfulEmojiGifSvg className="w-4 h-4" />,
     badge: 'bg-amber-50 text-amber-700',
   },
   clipboard: {
     label: 'Clipboard Manager',
     desc: 'View & paste copied clipboard history',
-    icon: <ClipboardList className="w-3.5 h-3.5" />,
+    icon: <VibrantClipboardSvg className="w-4 h-4" />,
     badge: 'bg-indigo-50 text-indigo-700',
   },
   numpad: {
@@ -123,25 +125,25 @@ const TOOL_META: Record<
   phone: {
     label: 'Phone Layout',
     desc: 'Switch to Phone Dialpad layout',
-    icon: <Phone className="w-3.5 h-3.5" />,
+    icon: <ColorPhoneSvg className="w-4 h-4" />,
     badge: 'bg-sky-50 text-sky-700',
   },
   themes: {
     label: 'Quick Themes',
     desc: 'Open live keyboard theme switcher',
-    icon: <Palette className="w-3.5 h-3.5" />,
+    icon: <ThemePaletteSvg className="w-4 h-4" />,
     badge: 'bg-pink-50 text-pink-700',
   },
   calculator: {
     label: 'Calculator',
     desc: 'Open live calculator & math keyboard',
-    icon: <Calculator className="w-3.5 h-3.5" />,
+    icon: <CalcGemSvg className="w-4 h-4" />,
     badge: 'bg-teal-50 text-teal-700',
   },
   edit: {
     label: 'Text Edit Pad',
     desc: 'Cursor, copy, paste & select pad',
-    icon: <PenTool className="w-3.5 h-3.5" />,
+    icon: <EditNibSvg className="w-4 h-4" />,
     badge: 'bg-violet-50 text-violet-700',
   },
   edit2: {
@@ -153,13 +155,13 @@ const TOOL_META: Record<
   layout_picker: {
     label: 'Layout Picker',
     desc: 'Pick among saved custom layouts',
-    icon: <Grid className="w-3.5 h-3.5" />,
+    icon: <LayoutBlocksSvg className="w-4 h-4" />,
     badge: 'bg-cyan-50 text-cyan-700',
   },
   shortcuts: {
     label: 'Text Shortcuts',
     desc: 'Insert saved text expansions',
-    icon: <Zap className="w-3.5 h-3.5" />,
+    icon: <MagicWandSvg className="w-4 h-4" />,
     badge: 'bg-orange-50 text-orange-700',
   },
   resize: {
@@ -171,20 +173,34 @@ const TOOL_META: Record<
   home: {
     label: 'App Home Menu',
     desc: 'Return to TalGol Studio settings',
-    icon: <Home className="w-3.5 h-3.5" />,
+    icon: <AppGearSvg className="w-4 h-4" />,
     badge: 'bg-slate-100 text-slate-800',
   },
   ai_studio: {
     label: 'TalGol AI Studio',
     desc: 'Rewrite, translate, reply in 8 tones & AI chat',
-    icon: <Sparkles className="w-3.5 h-3.5" />,
-    badge: 'bg-violet-100 text-violet-700',
+    icon: (
+      <span
+        className="w-5 h-5 rounded-md flex items-center justify-center shadow-2xs"
+        style={{ background: 'linear-gradient(135deg, #22D3EE 0%, #6366F1 52%, #A855F7 100%)' }}
+      >
+        <Sparkles className="w-3 h-3 text-yellow-200" />
+      </span>
+    ),
+    badge: 'bg-violet-50 text-violet-700',
   },
   task_menu: {
     label: 'Task Menu',
     desc: 'Quick scrollable menu for layouts, AI & studio tabs',
-    icon: <LayoutGrid className="w-3.5 h-3.5" />,
-    badge: 'bg-sky-100 text-sky-700',
+    icon: (
+      <span
+        className="w-5 h-5 rounded-md flex items-center justify-center shadow-2xs"
+        style={{ background: 'linear-gradient(135deg, #60A5FA 0%, #3B82F6 50%, #6366F1 100%)' }}
+      >
+        <LayoutGrid className="w-3 h-3 text-white" />
+      </span>
+    ),
+    badge: 'bg-sky-50 text-sky-700',
   },
 };
 
@@ -218,7 +234,9 @@ export const SuggestionBarOrderAndEmojiSection: React.FC<
   const activeDragIdxRef = useRef<number | null>(null);
   const justDraggedRef = useRef(false);
   const latestOrderRef = useRef<SuggestionToolId[]>(currentOrder);
-  latestOrderRef.current = currentOrder;
+  if (activeDragIdxRef.current === null) {
+    latestOrderRef.current = currentOrder;
+  }
   const scrollLockCleanupRef = useRef<(() => void) | null>(null);
 
   const [fontNotice, setFontNotice] = useState<string | null>(null);
