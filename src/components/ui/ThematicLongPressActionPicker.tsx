@@ -95,7 +95,7 @@ export const ThematicLongPressActionPicker: React.FC<
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className={`w-full ${
-            compact ? 'min-h-[34px] px-2 py-1' : 'min-h-[38px] px-2.5 py-1.5'
+            compact ? 'h-[36px] min-h-[36px] px-2 py-1' : 'min-h-[38px] px-2.5 py-1.5'
           } rounded-xl border-2 border-amber-400/85 bg-gradient-to-r from-white via-amber-50/75 to-orange-50/75 text-[11px] font-bold text-slate-900 shadow-xs flex items-center justify-between gap-1.5 hover:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/30 transition-all`}
         >
           <span className="flex items-center gap-1.5 min-w-0 whitespace-nowrap truncate">

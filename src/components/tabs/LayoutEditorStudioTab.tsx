@@ -59,6 +59,8 @@ import {
   KeyImageScaleType,
   LONG_PRESS_ACTIONS,
   LongPressAction,
+  LongPressContextState,
+  LongPressStateConfig,
   TalGolState,
 } from '../../types/keyboard';
 import {
@@ -91,6 +93,8 @@ import {
   deleteExistingLayout,
   formatSetDefaultMessage,
   getAssignedDefaultTypeIdsForLayout,
+  hasLongPressStateConfig,
+  LONG_PRESS_CONTEXT_STATES,
   parseImportedLayoutsJson,
   resolveLayoutTypeOption,
   validateUniqueLayoutName,
@@ -356,6 +360,8 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
   const [keyEditorMode, setKeyEditorMode] = useState<'view' | 'property'>('view');
   const [labelActionExpanded, setLabelActionExpanded] = useState(false);
   const [charBehaviorMode, setCharBehaviorMode] = useState<'normal' | 'shift'>('normal');
+  const [longPressState, setLongPressState] = useState<LongPressContextState>('normal_base');
+  const [longPressStateModalOpen, setLongPressStateModalOpen] = useState(false);
   const [showKeyModifyingRules, setShowKeyModifyingRules] = useState(false);
   const [showReplacingModule, setShowReplacingModule] = useState(false);
 
@@ -1184,6 +1190,77 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
       if (tap === 'triple') patch.afterVowelTriple = value;
     }
     updateActiveBehavior(patch);
+  };
+
+  const activeLongPressStateMeta =
+    LONG_PRESS_CONTEXT_STATES.find((s) => s.id === longPressState) ?? LONG_PRESS_CONTEXT_STATES[0];
+
+  const getLongPressStateConfig = (stateId: LongPressContextState): LongPressStateConfig => {
+    const stored = activeBehavior.longPressByState?.[stateId];
+    if (stateId === 'normal_base') {
+      return {
+        keepOutput:
+          stored?.keepOutput ??
+          activeBehavior.longPressKeepOutput ??
+          selectedKey?.longPressOutput ??
+          '',
+        replacePrevOutput:
+          stored?.replacePrevOutput ??
+          activeBehavior.longPressReplacePrevOutput ??
+          selectedKey?.longPressReplacePrevOutput ??
+          '',
+        action: stored?.action ?? selectedKey?.longPressAction ?? 'None',
+      };
+    }
+    return {
+      keepOutput: stored?.keepOutput ?? '',
+      replacePrevOutput: stored?.replacePrevOutput ?? '',
+      action: stored?.action ?? 'None',
+    };
+  };
+
+  const activeLongPressCfg = getLongPressStateConfig(longPressState);
+
+  const updateLongPressStateField = (patch: Partial<LongPressStateConfig>) => {
+    const cur = getLongPressStateConfig(longPressState);
+    const nextEntry: LongPressStateConfig = { ...cur, ...patch };
+    mutateSelectedKey((k) => {
+      const prevBehavior =
+        charBehaviorMode === 'shift' ? k.shiftBehavior ?? {} : k.behavior ?? {};
+      const nextByState = {
+        ...(prevBehavior.longPressByState ?? {}),
+        [longPressState]: nextEntry,
+      };
+      const nextBehavior: KeyBehaviorConfig = {
+        ...prevBehavior,
+        longPressByState: nextByState,
+      };
+      if (longPressState === 'normal_base') {
+        if (patch.keepOutput !== undefined) {
+          nextBehavior.longPressKeepOutput = patch.keepOutput;
+        }
+        if (patch.replacePrevOutput !== undefined) {
+          nextBehavior.longPressReplacePrevOutput = patch.replacePrevOutput;
+        }
+      }
+      const keyPatch: Partial<KeyboardKey> =
+        charBehaviorMode === 'shift'
+          ? { shiftBehavior: nextBehavior }
+          : { behavior: nextBehavior };
+
+      if (longPressState === 'normal_base') {
+        if (patch.keepOutput !== undefined && charBehaviorMode === 'normal') {
+          keyPatch.longPressOutput = patch.keepOutput;
+        }
+        if (patch.replacePrevOutput !== undefined && charBehaviorMode === 'normal') {
+          keyPatch.longPressReplacePrevOutput = patch.replacePrevOutput;
+        }
+        if (patch.action !== undefined) {
+          keyPatch.longPressAction = patch.action;
+        }
+      }
+      return { ...k, ...keyPatch };
+    });
   };
 
   // ======================== Function Key Helpers ========================
@@ -2956,25 +3033,31 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                         </div>
                       </div>
 
-                      {/* Base Outputs (left) & Before Next Char + Long Press (right) side-by-side */}
+                      {/* Base Outputs (left) & Long Press (right) side-by-side — strict horizontal line alignment */}
                       <div
                         data-testid="base-outputs-and-before-next-row"
                         className="grid grid-cols-2 gap-1.5 sm:gap-2.5 items-stretch"
                       >
                         {/* Left: Base Outputs (Single / Double / Triple Press for Normal or Shift) */}
                         <div className={`${GLASS_SUBCARD} p-2 sm:p-2.5 flex flex-col justify-start gap-1.5 sm:gap-2 h-full min-w-0`}>
-                          <span className="text-[10px] sm:text-xs tracking-tight sm:tracking-normal font-extrabold text-slate-900 block leading-tight truncate">
-                            {charBehaviorMode === 'shift'
-                              ? 'Shift Base Press Outputs'
-                              : 'Normal Base Press Outputs'}
-                          </span>
+                          <div
+                            data-testid="base-outputs-header"
+                            className="h-[26px] flex items-center min-w-0"
+                          >
+                            <span className="text-[10px] sm:text-xs tracking-tight sm:tracking-normal font-extrabold text-slate-900 block leading-tight truncate">
+                              {charBehaviorMode === 'shift'
+                                ? 'Shift Base Press Outputs'
+                                : 'Normal Base Press Outputs'}
+                            </span>
+                          </div>
                           <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5">
                             <label className="block min-w-0">
-                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate">
+                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate">
                                 Single Press
                               </span>
                               <input
                                 type="text"
+                                data-testid="base-single-input"
                                 value={
                                   charBehaviorMode === 'shift'
                                     ? selectedKey.shiftOutput
@@ -2987,15 +3070,16 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                       : { ...k, singlePress: e.target.value }
                                   )
                                 }
-                                className={studioCompact('emerald')}
+                                className={`${studioCompact('emerald')} h-[36px] min-h-[36px] py-0`}
                               />
                             </label>
                             <label className="block min-w-0">
-                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate">
+                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate">
                                 Double Press
                               </span>
                               <input
                                 type="text"
+                                data-testid="base-double-input"
                                 value={
                                   charBehaviorMode === 'shift'
                                     ? selectedKey.shiftDoublePress ?? ''
@@ -3008,15 +3092,16 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                       : { ...k, doublePress: e.target.value }
                                   )
                                 }
-                                className={studioCompact('violet')}
+                                className={`${studioCompact('violet')} h-[36px] min-h-[36px] py-0`}
                               />
                             </label>
                             <label className="block min-w-0">
-                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate">
+                              <span className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate">
                                 Triple Press
                               </span>
                               <input
                                 type="text"
+                                data-testid="base-triple-input"
                                 value={
                                   charBehaviorMode === 'shift'
                                     ? selectedKey.shiftTriplePress ?? ''
@@ -3029,85 +3114,83 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                       : { ...k, triplePress: e.target.value }
                                   )
                                 }
-                                className={studioCompact('rose')}
+                                className={`${studioCompact('rose')} h-[36px] min-h-[36px] py-0`}
                               />
                             </label>
                           </div>
                         </div>
 
-                        {/* Right: Before Next Char + Long Press Output & Action */}
+                        {/* Right: Long Press with 5-State pop-up selector */}
                         <div className={`${GLASS_SUBCARD} p-2 sm:p-2.5 flex flex-col justify-start gap-1.5 sm:gap-2 h-full min-w-0`}>
-                          <span
-                            title="Before Next Char & Long Press"
-                            className="text-[10px] sm:text-xs tracking-tight sm:tracking-normal font-extrabold text-slate-900 block leading-tight truncate"
+                          <div
+                            data-testid="long-press-header"
+                            className="h-[26px] flex items-center justify-between gap-1.5 min-w-0"
                           >
-                            Before Next Char &amp; Long Press
-                          </span>
+                            <span className="text-[10px] sm:text-xs tracking-tight sm:tracking-normal font-extrabold text-slate-900 block leading-tight truncate shrink-0">
+                              Long Press
+                            </span>
+                            <button
+                              type="button"
+                              data-testid="long-press-state-btn"
+                              onClick={() => setLongPressStateModalOpen(true)}
+                              className={`h-[26px] px-1.5 sm:px-2 rounded-lg border text-[10px] font-extrabold inline-flex items-center gap-1 min-w-0 max-w-full shadow-xs hover:brightness-95 active:scale-[0.98] transition-all ${activeLongPressStateMeta.pillClass}`}
+                              title={`Long Press state: ${activeLongPressStateMeta.label}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeLongPressStateMeta.dotClass}`} />
+                              <span className="truncate sm:hidden">{activeLongPressStateMeta.shortLabel}</span>
+                              <span className="truncate hidden sm:inline">{activeLongPressStateMeta.label}</span>
+                              <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                            </button>
+                          </div>
 
                           <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5">
                             <label className="block min-w-0">
                               <span
-                                title="Long Press (Keep Prev)"
-                                className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate"
+                                title="আগের বর্ণ রেখে output"
+                                className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate"
                               >
-                                Long Press (Keep Prev)
+                                Keep Prev Output
                               </span>
                               <input
                                 type="text"
-                                value={
-                                  activeBehavior.longPressKeepOutput ??
-                                  selectedKey.longPressOutput ??
-                                  ''
+                                data-testid="long-press-keep-input"
+                                value={activeLongPressCfg.keepOutput ?? ''}
+                                onChange={(e) =>
+                                  updateLongPressStateField({ keepOutput: e.target.value })
                                 }
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  updateActiveBehavior({ longPressKeepOutput: v });
-                                  if (charBehaviorMode === 'normal') {
-                                    mutateSelectedKey((k) => ({ ...k, longPressOutput: v }));
-                                  }
-                                }}
-                                placeholder="যেমন: ঁ বা @"
-                                className={STUDIO_COMPACT_INPUT_CLS}
+                                placeholder="আগের বর্ণ রেখে output"
+                                className={`${STUDIO_COMPACT_INPUT_CLS} h-[36px] min-h-[36px] py-0 placeholder:text-[10px]`}
                               />
                             </label>
                             <label className="block min-w-0">
                               <span
-                                title="Long Press (Replace Prev)"
-                                className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate"
+                                title="আগের বর্ণসহ পরিবর্তিত output"
+                                className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate"
                               >
-                                Long Press (Replace Prev)
+                                Replace Prev Output
                               </span>
                               <input
                                 type="text"
-                                value={
-                                  activeBehavior.longPressReplacePrevOutput ??
-                                  selectedKey.longPressReplacePrevOutput ??
-                                  ''
+                                data-testid="long-press-replace-input"
+                                value={activeLongPressCfg.replacePrevOutput ?? ''}
+                                onChange={(e) =>
+                                  updateLongPressStateField({ replacePrevOutput: e.target.value })
                                 }
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  updateActiveBehavior({ longPressReplacePrevOutput: v });
-                                  if (charBehaviorMode === 'normal') {
-                                    mutateSelectedKey((k) => ({
-                                      ...k,
-                                      longPressReplacePrevOutput: v,
-                                    }));
-                                  }
-                                }}
-                                placeholder="যেমন: ক্র"
-                                className="w-full min-h-[36px] rounded-xl border-2 border-amber-300/85 bg-amber-50/50 px-2.5 py-1 text-xs focus:outline-none focus:border-amber-500"
+                                placeholder="আগের বর্ণসহ পরিবর্তিত output"
+                                className="w-full h-[36px] min-h-[36px] rounded-xl border-2 border-amber-300/85 bg-amber-50/50 px-2.5 py-0 text-xs font-medium text-slate-900 shadow-sm focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-400/25 placeholder:text-[10px]"
                               />
                             </label>
                             <div className="block min-w-0">
                               <span
                                 title="Long Press Action"
-                                className="text-[10px] tracking-tight font-semibold text-slate-600 block mb-0.5 leading-tight truncate"
+                                className="text-[10px] tracking-tight font-semibold text-slate-600 block h-[16px] leading-[16px] mb-0.5 truncate"
                               >
                                 Long Press Action
                               </span>
                               <ThematicLongPressActionPicker
                                 compact
-                                value={selectedKey.longPressAction}
+                                testId="long-press-action-picker"
+                                value={activeLongPressCfg.action ?? 'None'}
                                 layoutSwitchConfig={{
                                   layouts: state.layouts,
                                   selectedIds: state.settings.layoutSwitchSelectedIds ?? [],
@@ -3120,77 +3203,103 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                       },
                                     })),
                                 }}
-                                onChange={(action) =>
-                                  mutateSelectedKey((k) => ({
-                                    ...k,
-                                    longPressAction: action,
-                                  }))
-                                }
+                                onChange={(action) => updateLongPressStateField({ action })}
                               />
                             </div>
                           </div>
-
-                          {beforeNextCharRules.length > 0 && (
-                            <div className="space-y-1.5">
-                              {beforeNextCharRules.map((rule, idx) => (
-                                <div key={idx} className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_auto] gap-1.5 bg-white/85 p-1.5 rounded-xl">
-                                  <input
-                                    type="text"
-                                    value={rule.nextChars}
-                                    onChange={(e) => {
-                                      const next = [...beforeNextCharRules];
-                                      next[idx] = { ...next[idx], nextChars: e.target.value };
-                                      updateActiveBehavior({ beforeNextCharRules: next });
-                                    }}
-                                    placeholder="পরের টাইপ করা বর্ণ (যেমন: ষ)"
-                                    className={STUDIO_COMPACT_INPUT_CLS}
-                                  />
-                                  <input
-                                    type="text"
-                                    value={rule.output}
-                                    onChange={(e) => {
-                                      const next = [...beforeNextCharRules];
-                                      next[idx] = { ...next[idx], output: e.target.value };
-                                      updateActiveBehavior({ beforeNextCharRules: next });
-                                    }}
-                                    placeholder="সম্মিলিত আউটপুট (যেমন: ক্ষ)"
-                                    className={STUDIO_COMPACT_INPUT_CLS}
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateActiveBehavior({
-                                        beforeNextCharRules: beforeNextCharRules.filter((_, i) => i !== idx),
-                                      })
-                                    }
-                                    className="min-w-[32px] min-h-[32px] rounded-xl text-rose-600 hover:bg-rose-50 flex items-center justify-center"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          <div className="flex justify-end pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateActiveBehavior({
-                                  beforeNextCharRules: [
-                                    ...beforeNextCharRules,
-                                    { nextChars: '', output: '' },
-                                  ],
-                                })
-                              }
-                              className="min-h-[28px] sm:min-h-[26px] px-1.5 py-0.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] sm:text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                              Next-Char Rule
-                            </button>
-                          </div>
                         </div>
                       </div>
+
+                      {longPressStateModalOpen &&
+                        typeof document !== 'undefined' &&
+                        createPortal(
+                          <div
+                            className="fixed inset-0 z-[125] bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-3"
+                            onClick={() => setLongPressStateModalOpen(false)}
+                          >
+                            <div
+                              data-testid="long-press-state-modal"
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-full max-w-sm rounded-2xl border-2 border-sky-300/95 bg-gradient-to-br from-white via-sky-50/95 to-indigo-50/95 p-3 shadow-2xl space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sky-200/80">
+                                <div>
+                                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 leading-tight">
+                                    Select Long Press State
+                                  </h4>
+                                  <p className="text-[10px] text-slate-500 mt-0.5">
+                                    কোন অবস্থায় এই Long Press কার্যকর হবে বেছে নিন
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setLongPressStateModalOpen(false)}
+                                  aria-label="Close Long Press state picker"
+                                  className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {LONG_PRESS_CONTEXT_STATES.map((meta) => {
+                                  const isActive = meta.id === longPressState;
+                                  const cfg = getLongPressStateConfig(meta.id);
+                                  const configured = hasLongPressStateConfig(cfg);
+                                  return (
+                                    <button
+                                      key={meta.id}
+                                      type="button"
+                                      data-testid={`long-press-state-option-${meta.id}`}
+                                      onClick={() => {
+                                        setLongPressState(meta.id);
+                                        setLongPressStateModalOpen(false);
+                                      }}
+                                      className={`w-full px-3 py-2.5 rounded-xl border-2 text-left flex items-center justify-between gap-2 transition-all active:scale-[0.99] ${
+                                        isActive ? meta.activeClass : meta.rowClass
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span
+                                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                            isActive ? 'bg-white ring-2 ring-white/40' : meta.dotClass
+                                          }`}
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-xs font-extrabold truncate">
+                                              {meta.label}
+                                            </span>
+                                            {configured && (
+                                              <span
+                                                className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold shrink-0 ${
+                                                  isActive
+                                                    ? 'bg-white/25 text-white'
+                                                    : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                                }`}
+                                              >
+                                                Set
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p
+                                            className={`text-[10px] truncate mt-0.5 ${
+                                              isActive ? 'text-white/85' : 'text-slate-500'
+                                            }`}
+                                          >
+                                            {meta.subtitle}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      {isActive && <Check className="w-4 h-4 shrink-0 text-white" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>,
+                          document.body
+                        )}
 
                       {/* 1 & 2. Word Start (left) & After Karcinho (right) side-by-side */}
                       <div
@@ -3550,6 +3659,81 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                                 </div>
                               );
                             })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Next-Char Rule (moved directly below After Specific Char) */}
+                      <div
+                        data-testid="next-char-rule-section"
+                        className={`${GLASS_SUBCARD} p-2.5 space-y-2`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            Next-Char Rule
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="add-next-char-rule-btn"
+                            onClick={() =>
+                              updateActiveBehavior({
+                                beforeNextCharRules: [
+                                  ...beforeNextCharRules,
+                                  { nextChars: '', output: '' },
+                                ],
+                              })
+                            }
+                            className="min-h-[28px] sm:min-h-[26px] px-2 py-0.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] sm:text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                            Next-Char Rule
+                          </button>
+                        </div>
+
+                        {beforeNextCharRules.length > 0 && (
+                          <div className="space-y-1.5">
+                            {beforeNextCharRules.map((rule, idx) => (
+                              <div
+                                key={idx}
+                                className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_auto] gap-1.5 bg-white/85 p-1.5 rounded-xl"
+                              >
+                                <input
+                                  type="text"
+                                  value={rule.nextChars}
+                                  onChange={(e) => {
+                                    const next = [...beforeNextCharRules];
+                                    next[idx] = { ...next[idx], nextChars: e.target.value };
+                                    updateActiveBehavior({ beforeNextCharRules: next });
+                                  }}
+                                  placeholder="পরের টাইপ করা বর্ণ (যেমন: ষ)"
+                                  className={STUDIO_COMPACT_INPUT_CLS}
+                                />
+                                <input
+                                  type="text"
+                                  value={rule.output}
+                                  onChange={(e) => {
+                                    const next = [...beforeNextCharRules];
+                                    next[idx] = { ...next[idx], output: e.target.value };
+                                    updateActiveBehavior({ beforeNextCharRules: next });
+                                  }}
+                                  placeholder="সম্মিলিত আউটপুট (যেমন: ক্ষ)"
+                                  className={STUDIO_COMPACT_INPUT_CLS}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateActiveBehavior({
+                                      beforeNextCharRules: beforeNextCharRules.filter(
+                                        (_, i) => i !== idx
+                                      ),
+                                    })
+                                  }
+                                  className="min-w-[32px] min-h-[32px] rounded-xl text-rose-600 hover:bg-rose-50 flex items-center justify-center"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>

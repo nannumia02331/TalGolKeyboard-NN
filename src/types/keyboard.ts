@@ -140,6 +140,19 @@ export interface KeyBeforeNextCharRule {
   matchMode?: 'replace_all' | 'replace_origin_only';
 }
 
+export type LongPressContextState =
+  | 'normal_base'
+  | 'word_start'
+  | 'after_karcinho'
+  | 'after_consonant'
+  | 'after_vowel';
+
+export interface LongPressStateConfig {
+  keepOutput?: string;
+  replacePrevOutput?: string;
+  action?: LongPressAction;
+}
+
 export interface KeyBehaviorConfig {
   afterPunctuation?: string;
   atSentenceStart?: string;
@@ -163,6 +176,7 @@ export interface KeyBehaviorConfig {
   onSpaceAfter?: string;
   longPressKeepOutput?: string;
   longPressReplacePrevOutput?: string;
+  longPressByState?: Partial<Record<LongPressContextState, LongPressStateConfig>>;
   afterCharRules?: KeyAfterCharRule[];
   beforeNextCharRules?: KeyBeforeNextCharRule[];
 }

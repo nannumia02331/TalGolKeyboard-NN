@@ -137,6 +137,7 @@ import {
   renderSuggestionCustomToolIcon,
 } from './SuggestionCustomToolIcon';
 import { getKeyIconAnimationClass } from '../utils/keyIconCatalog';
+import { resolveLongPressBehaviorForContext } from '../utils/layoutStudioLogic';
 import {
   applyShadowBufferDelete,
   applyShadowBufferReplace,
@@ -3864,8 +3865,16 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
     }
 
+    const isShiftOnPress = shiftOnce || capsLock;
+    const initialResolvedLp = resolveLongPressBehaviorForContext(
+      key,
+      isShiftOnPress,
+      readImeBeforeTextFast(),
+      activeLayout.charClasses
+    );
     const isCursorTapKey = key.tapAction === 'Left' || key.tapAction === 'Right';
-    const isCursorLpKey = key.longPressAction === 'Left' || key.longPressAction === 'Right';
+    const isCursorLpKey =
+      initialResolvedLp.action === 'Left' || initialResolvedLp.action === 'Right';
     const hasActiveHighlightNow =
       selectionModeRef.current ||
       imeUltraSelectActiveRef.current ||
@@ -3876,7 +3885,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
     if (
       isCursorTapKey &&
-      (hasActiveHighlightNow || !key.longPressAction || key.longPressAction === 'None')
+      (hasActiveHighlightNow || !initialResolvedLp.action || initialResolvedLp.action === 'None')
     ) {
       const repeatAction = key.tapAction as 'Left' | 'Right';
       const repeatMs = clampRepeatIntervalMs(state.ruleSettings.repeatKeyDelayMs);
@@ -3891,29 +3900,26 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       return;
     }
 
-    const isShiftOnPress = shiftOnce || capsLock;
-    const lpKeep =
-      (isShiftOnPress
-        ? key.shiftBehavior?.longPressKeepOutput
-        : key.behavior?.longPressKeepOutput) ?? key.longPressOutput;
-    const lpReplacePrev =
-      (isShiftOnPress
-        ? key.shiftBehavior?.longPressReplacePrevOutput
-        : key.behavior?.longPressReplacePrevOutput) ?? key.longPressReplacePrevOutput;
-
-    if ((key.longPressAction && key.longPressAction !== 'None') || lpKeep || lpReplacePrev) {
+    if (
+      (initialResolvedLp.action && initialResolvedLp.action !== 'None') ||
+      initialResolvedLp.keepOutput ||
+      initialResolvedLp.replacePrevOutput
+    ) {
       longPressTimerRef.current = window.setTimeout(() => {
         longPressTriggeredRef.current = true;
         const triggerOnce = () => {
-          if (lpReplacePrev && (!key.longPressAction || key.longPressAction === 'None')) {
-            const curBefore = textRef.current.slice(0, cursorRef.current);
-            const chars = Array.from(curBefore);
-            const prevChar = chars.pop() ?? '';
-            insertStringAtCursor(lpReplacePrev, prevChar.length);
-          } else if (lpKeep && (!key.longPressAction || key.longPressAction === 'None')) {
-            insertStringAtCursor(lpKeep);
-          } else if (key.longPressAction && key.longPressAction !== 'None') {
-            executeAction(key.longPressAction, key.longPressTargetLayoutId);
+          const resolvedLp = resolveLongPressBehaviorForContext(
+            key,
+            isShiftOnPress,
+            readImeBeforeTextFast(),
+            activeLayout.charClasses
+          );
+          if (resolvedLp.replacePrevOutput && (!resolvedLp.action || resolvedLp.action === 'None')) {
+            insertStringAtCursor(resolvedLp.replacePrevOutput, resolvedLp.replacePrevChars);
+          } else if (resolvedLp.keepOutput && (!resolvedLp.action || resolvedLp.action === 'None')) {
+            insertStringAtCursor(resolvedLp.keepOutput);
+          } else if (resolvedLp.action && resolvedLp.action !== 'None') {
+            executeAction(resolvedLp.action, key.longPressTargetLayoutId);
           }
         };
         triggerOnce();

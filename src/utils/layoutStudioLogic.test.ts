@@ -4,17 +4,21 @@ import { INITIAL_TALGOL_STATE } from '../data/defaultData';
 import {
   applyDefaultLayoutAssignment,
   applyLayoutTypeToLayout,
+  classifyPrecedingCharState,
   createNextTapState,
   createSaveAsLayout,
   DEFAULT_LAYOUT_TYPE_OPTIONS,
   deleteExistingLayout,
   formatSetDefaultMessage,
   getAssignedDefaultTypeIdsForLayout,
+  hasLongPressStateConfig,
   ICON_STYLE_DEFAULT_LAYOUT_ORDER,
+  LONG_PRESS_CONTEXT_STATES,
   overwriteExistingLayout,
   parseImportedLayoutsJson,
   resolveAssignedDefaultLayout,
   resolveLayoutTypeOption,
+  resolveLongPressBehaviorForContext,
   resolveMultiTapBaseOutput,
   resolveTapWithConditionPriority,
   UNIQUE_LAYOUT_NAME_WARNING,
@@ -548,3 +552,98 @@ describe('Layout Editor Studio Logic', () => {
     assert.equal(fb2.replaceCount, 1);
   });
 });
+
+describe('Long Press 5-State Context Logic', () => {
+  it('defines exactly the 5 required states in order', () => {
+    assert.deepEqual(
+      LONG_PRESS_CONTEXT_STATES.map((s) => s.label),
+      ['Normal Base', 'Word Start', 'After Karcinho', 'After Consonant', 'After Vowel']
+    );
+  });
+
+  it('classifies preceding cursor text accurately across all 5 states', () => {
+    assert.equal(classifyPrecedingCharState(''), 'word_start');
+    assert.equal(classifyPrecedingCharState('আমি '), 'word_start');
+    assert.equal(classifyPrecedingCharState('ভালো।'), 'word_start');
+    assert.equal(classifyPrecedingCharState('কা'), 'after_karcinho');
+    assert.equal(classifyPrecedingCharState('ক'), 'after_consonant');
+    assert.equal(classifyPrecedingCharState('অ'), 'after_vowel');
+    assert.equal(classifyPrecedingCharState('12'), 'normal_base');
+
+    // Respects custom charClasses
+    assert.equal(
+      classifyPrecedingCharState('x', { consonants: 'x', vowels: '', karcinho: '' }),
+      'after_consonant'
+    );
+    assert.equal(
+      classifyPrecedingCharState('y', { consonants: '', vowels: 'y', karcinho: '' }),
+      'after_vowel'
+    );
+    assert.equal(
+      classifyPrecedingCharState('z', { consonants: '', vowels: '', karcinho: 'z' }),
+      'after_karcinho'
+    );
+  });
+
+  it('resolves state-specific outputs/actions and falls back to normal_base / legacy fields', () => {
+    const baseKey = INITIAL_TALGOL_STATE.layouts[0].rows[0].keys[0];
+    const testKey = {
+      ...baseKey,
+      longPressOutput: 'ঁ',
+      longPressReplacePrevOutput: '',
+      longPressAction: 'None' as const,
+      behavior: {
+        longPressByState: {
+          normal_base: { keepOutput: 'ঁ', replacePrevOutput: '', action: 'None' as const },
+          word_start: { keepOutput: 'অ্যা', replacePrevOutput: '', action: 'None' as const },
+          after_karcinho: { keepOutput: '', replacePrevOutput: 'ো', action: 'None' as const },
+          after_consonant: { keepOutput: '্য', replacePrevOutput: 'ক্র', action: 'None' as const },
+          after_vowel: { keepOutput: '', replacePrevOutput: '', action: 'Copy' as const },
+        },
+      },
+    };
+
+    // Unconfigured context (digit -> normal_base)
+    const rNormal = resolveLongPressBehaviorForContext(testKey, false, '5');
+    assert.equal(rNormal.state, 'normal_base');
+    assert.equal(rNormal.keepOutput, 'ঁ');
+    assert.equal(rNormal.action, 'None');
+
+    // Word start
+    const rStart = resolveLongPressBehaviorForContext(testKey, false, 'hello ');
+    assert.equal(rStart.state, 'word_start');
+    assert.equal(rStart.keepOutput, 'অ্যা');
+    assert.equal(rStart.replacePrevChars, 0);
+
+    // After karcinho
+    const rKar = resolveLongPressBehaviorForContext(testKey, false, 'কা');
+    assert.equal(rKar.state, 'after_karcinho');
+    assert.equal(rKar.replacePrevOutput, 'ো');
+    assert.equal(rKar.replacePrevChars, 1);
+
+    // After consonant
+    const rCons = resolveLongPressBehaviorForContext(testKey, false, 'ক');
+    assert.equal(rCons.state, 'after_consonant');
+    assert.equal(rCons.keepOutput, '্য');
+    assert.equal(rCons.replacePrevOutput, 'ক্র');
+    assert.equal(rCons.replacePrevChars, 1);
+
+    // After vowel with action override
+    const rVowel = resolveLongPressBehaviorForContext(testKey, false, 'আ');
+    assert.equal(rVowel.state, 'after_vowel');
+    assert.equal(rVowel.action, 'Copy');
+
+    // Empty state falls back to normal_base
+    const fallbackKey = {
+      ...baseKey,
+      longPressOutput: '@',
+      longPressAction: 'None' as const,
+      behavior: { longPressByState: { word_start: { keepOutput: '', replacePrevOutput: '', action: 'None' as const } } },
+    };
+    assert.equal(hasLongPressStateConfig(fallbackKey.behavior.longPressByState.word_start), false);
+    const rFb = resolveLongPressBehaviorForContext(fallbackKey, false, '');
+    assert.equal(rFb.state, 'normal_base');
+    assert.equal(rFb.keepOutput, '@');
+  });
+});
+

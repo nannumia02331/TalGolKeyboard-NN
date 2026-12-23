@@ -6,6 +6,9 @@ import {
   KeyBehaviorConfig,
   LayoutCategory,
   LayoutSubCategory,
+  LongPressAction,
+  LongPressContextState,
+  LongPressStateConfig,
   SuggestionToolId,
 } from '../types/keyboard';
 import { resolveStudioCategoryId, StudioFunctionKeyPreset } from '../data/functionKeyCatalog';
@@ -1041,3 +1044,181 @@ export function removeCustomSuggestionTool(params: {
   const nextHiddenTools = (params.hiddenTools ?? []).filter((id) => id !== params.toolId);
   return { nextOrder, nextCustomTools, nextHiddenTools };
 }
+
+export interface LongPressContextStateMeta {
+  id: LongPressContextState;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  dotClass: string;
+  pillClass: string;
+  activeClass: string;
+  rowClass: string;
+}
+
+export const LONG_PRESS_CONTEXT_STATES: LongPressContextStateMeta[] = [
+  {
+    id: 'normal_base',
+    label: 'Normal Base',
+    shortLabel: 'Normal',
+    subtitle: 'সাধারণ বা ডিফল্ট অবস্থায়',
+    dotClass: 'bg-slate-500',
+    pillClass: 'bg-slate-100 text-slate-800 border-slate-300',
+    activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white border-slate-900 shadow-md',
+    rowClass: 'bg-slate-50/90 hover:bg-slate-100 text-slate-900 border-slate-200',
+  },
+  {
+    id: 'word_start',
+    label: 'Word Start',
+    shortLabel: 'Word Start',
+    subtitle: 'শব্দের শুরুতে বা স্পেস/বিরতির পর',
+    dotClass: 'bg-sky-500',
+    pillClass: 'bg-sky-100 text-sky-900 border-sky-300',
+    activeClass: 'bg-gradient-to-r from-sky-500 to-blue-600 text-white border-sky-600 shadow-md',
+    rowClass: 'bg-sky-50/85 hover:bg-sky-100 text-slate-900 border-sky-200',
+  },
+  {
+    id: 'after_karcinho',
+    label: 'After Karcinho',
+    shortLabel: 'Karcinho',
+    subtitle: 'কারচিহ্নের পর (া ি ী ু ূ ে ৈ ো ৌ)',
+    dotClass: 'bg-teal-500',
+    pillClass: 'bg-teal-100 text-teal-900 border-teal-300',
+    activeClass: 'bg-gradient-to-r from-teal-500 to-emerald-600 text-white border-teal-600 shadow-md',
+    rowClass: 'bg-teal-50/85 hover:bg-teal-100 text-slate-900 border-teal-200',
+  },
+  {
+    id: 'after_consonant',
+    label: 'After Consonant',
+    shortLabel: 'Consonant',
+    subtitle: 'ব্যঞ্জনবর্ণের পর (ক খ গ ঘ...)',
+    dotClass: 'bg-indigo-500',
+    pillClass: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+    activeClass: 'bg-gradient-to-r from-indigo-500 to-violet-600 text-white border-indigo-600 shadow-md',
+    rowClass: 'bg-indigo-50/85 hover:bg-indigo-100 text-slate-900 border-indigo-200',
+  },
+  {
+    id: 'after_vowel',
+    label: 'After Vowel',
+    shortLabel: 'Vowel',
+    subtitle: 'স্বরবর্ণের পর (অ আ ই ঈ...)',
+    dotClass: 'bg-emerald-500',
+    pillClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    activeClass: 'bg-gradient-to-r from-emerald-500 to-green-600 text-white border-emerald-600 shadow-md',
+    rowClass: 'bg-emerald-50/85 hover:bg-emerald-100 text-slate-900 border-emerald-200',
+  },
+];
+
+export function hasLongPressStateConfig(cfg?: LongPressStateConfig): boolean {
+  if (!cfg) return false;
+  return Boolean(
+    cfg.keepOutput?.trim() ||
+      cfg.replacePrevOutput?.trim() ||
+      (cfg.action && cfg.action !== 'None')
+  );
+}
+
+/**
+ * Classifies the text immediately before the cursor into one of the 5 Long Press states,
+ * matching the exact character classification rules used by contextual tap resolution.
+ */
+export function classifyPrecedingCharState(
+  beforeCursor: string,
+  charClasses?: KeyboardLayout['charClasses']
+): LongPressContextState {
+  const isWordStart =
+    beforeCursor.length === 0 ||
+    /[\s.,!?;:।'"()[\]{}\-—…/\\@#%&*+=<>~`]$/.test(beforeCursor);
+  if (isWordStart) return 'word_start';
+
+  const lastChar = beforeCursor.slice(-1);
+  if (!lastChar || /\s/.test(lastChar)) return 'word_start';
+
+  const isCustomKar = charClasses?.karcinho ? charClasses.karcinho.includes(lastChar) : false;
+  const isCustomVowel = charClasses?.vowels ? charClasses.vowels.includes(lastChar) : false;
+  const isCustomConsonant = charClasses?.consonants
+    ? charClasses.consonants.includes(lastChar)
+    : false;
+
+  const isKar = isCustomKar || (!charClasses?.karcinho && /[\u09BE-\u09CC\u09D7]/.test(lastChar));
+  if (isKar) return 'after_karcinho';
+
+  const isVowel =
+    isCustomVowel ||
+    (!charClasses?.vowels && /[\u0985-\u0994\u098C\u09E0\u09E1aeiouAEIOU]/.test(lastChar));
+  if (isVowel) return 'after_vowel';
+
+  const isConsonant =
+    isCustomConsonant ||
+    (!charClasses?.consonants &&
+      /[\u0995-\u09B9\u09CE\u09DC-\u09DF\u0981-\u0983\u09CDbcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ]/.test(
+        lastChar
+      ));
+  if (isConsonant) return 'after_consonant';
+
+  return 'normal_base';
+}
+
+export interface ResolvedLongPressBehavior {
+  state: LongPressContextState;
+  keepOutput: string;
+  replacePrevOutput: string;
+  action: LongPressAction;
+  replacePrevChars: number;
+}
+
+/**
+ * Resolves the effective Long Press outputs and action for a key given the active shift
+ * state and text before cursor. Prefers the matching state entry inside `longPressByState`
+ * and falls back seamlessly to `normal_base` / legacy flat key fields.
+ */
+export function resolveLongPressBehaviorForContext(
+  key: KeyboardKey,
+  isShift: boolean,
+  beforeCursor: string,
+  charClasses?: KeyboardLayout['charClasses']
+): ResolvedLongPressBehavior {
+  const b: KeyBehaviorConfig = (isShift ? key.shiftBehavior : key.behavior) ?? {};
+  const detectedState = classifyPrecedingCharState(beforeCursor, charClasses);
+  const stateCfg = detectedState !== 'normal_base' ? b.longPressByState?.[detectedState] : undefined;
+  const normalCfg = b.longPressByState?.normal_base;
+
+  const baseKeep =
+    normalCfg?.keepOutput ||
+    b.longPressKeepOutput ||
+    key.longPressOutput ||
+    '';
+  const baseReplace =
+    normalCfg?.replacePrevOutput ||
+    b.longPressReplacePrevOutput ||
+    key.longPressReplacePrevOutput ||
+    '';
+  const baseAction: LongPressAction =
+    normalCfg?.action && normalCfg.action !== 'None'
+      ? normalCfg.action
+      : key.longPressAction || 'None';
+
+  const useStateOverride = hasLongPressStateConfig(stateCfg);
+  const keepOutput = useStateOverride ? (stateCfg?.keepOutput ?? '') : baseKeep;
+  const replacePrevOutput = useStateOverride ? (stateCfg?.replacePrevOutput ?? '') : baseReplace;
+  const action: LongPressAction = useStateOverride
+    ? stateCfg?.action && stateCfg.action !== 'None'
+      ? stateCfg.action
+      : keepOutput || replacePrevOutput
+      ? 'None'
+      : baseAction
+    : baseAction;
+
+  const lastCharLen = replacePrevOutput && beforeCursor.length > 0
+    ? (Array.from(beforeCursor).pop() ?? '').length
+    : 0;
+
+  return {
+    state: useStateOverride ? detectedState : 'normal_base',
+    keepOutput,
+    replacePrevOutput,
+    action,
+    replacePrevChars: lastCharLen,
+  };
+}
+
