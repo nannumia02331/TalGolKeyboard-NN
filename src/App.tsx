@@ -18,6 +18,7 @@ import { IntroSetupView } from './components/IntroSetupView';
 import { LiveKeyboardEmulator } from './components/LiveKeyboardEmulator';
 import { BackupTab } from './components/tabs/BackupTab';
 import { DeskBuddyTab } from './components/tabs/DeskBuddyTab';
+import { LoveSplashPopup } from './components/LoveSplashPopup';
 import { EffectTab } from './components/tabs/EffectTab';
 import { LayoutEditorStudioTab } from './components/tabs/LayoutEditorStudioTab';
 import { SettingsTab } from './components/tabs/SettingsTab';
@@ -81,6 +82,7 @@ export default function App() {
   const [state, setState] = useState<TalGolState>(initialPreset);
   const [hydrated, setHydrated] = useState(false);
   const [showIntro, setShowIntro] = useState<boolean>(!initialPreset.settings.skipIntro);
+  const [showLovePopup, setShowLovePopup] = useState<boolean>(() => !isImeMode);
   const [activeTab, setActiveTab] = useState<HomeTab>('home');
   const [activePreviewLayoutId, setActivePreviewLayoutId] = useState<string>(() =>
     resolvePreferredMainLayoutId(
@@ -380,39 +382,44 @@ export default function App() {
 
   if (showIntro) {
     return (
-      <IntroSetupView
-        imeEnabled={state.settings.imeEnabledInAndroid}
-        imeSelected={state.settings.imeSelectedAsActive}
-        onEnableIme={() =>
-          handleUpdateState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, imeEnabledInAndroid: true },
-          }))
-        }
-        onSelectIme={() =>
-          handleUpdateState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, imeSelectedAsActive: true },
-          }))
-        }
-        onSyncNativeStatus={(enabled, selected) =>
-          handleUpdateState((prev) => ({
-            ...prev,
-            settings: {
-              ...prev.settings,
-              imeEnabledInAndroid: enabled,
-              imeSelectedAsActive: selected,
-            },
-          }))
-        }
-        onContinue={() => {
-          handleUpdateState((prev) => ({
-            ...prev,
-            settings: { ...prev.settings, skipIntro: true },
-          }));
-          setShowIntro(false);
-        }}
-      />
+      <>
+        <IntroSetupView
+          imeEnabled={state.settings.imeEnabledInAndroid}
+          imeSelected={state.settings.imeSelectedAsActive}
+          onEnableIme={() =>
+            handleUpdateState((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, imeEnabledInAndroid: true },
+            }))
+          }
+          onSelectIme={() =>
+            handleUpdateState((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, imeSelectedAsActive: true },
+            }))
+          }
+          onSyncNativeStatus={(enabled, selected) =>
+            handleUpdateState((prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                imeEnabledInAndroid: enabled,
+                imeSelectedAsActive: selected,
+              },
+            }))
+          }
+          onContinue={() => {
+            handleUpdateState((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, skipIntro: true },
+            }));
+            setShowIntro(false);
+          }}
+        />
+        {showLovePopup && (
+          <LoveSplashPopup durationMs={10000} onClose={() => setShowLovePopup(false)} />
+        )}
+      </>
     );
   }
 
@@ -687,6 +694,9 @@ export default function App() {
           );
         })}
       </nav>
+      {showLovePopup && (
+        <LoveSplashPopup durationMs={10000} onClose={() => setShowLovePopup(false)} />
+      )}
     </div>
   );
 }
