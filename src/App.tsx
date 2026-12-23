@@ -27,7 +27,12 @@ import { TalGolThemesTab } from './components/tabs/TalGolThemesTab';
 import { ThemeEditorStudioTab } from './components/tabs/ThemeEditorStudioTab';
 import { ThemeGeneratorTab } from './components/tabs/ThemeGeneratorTab';
 import { HomeTab, TalGolState } from './types/keyboard';
-import { getNativeImeConnection, syncConfigToNativeAndroid } from './utils/androidBridge';
+import {
+  checkNativeImeStatus,
+  getNativeImeConnection,
+  syncConfigToNativeAndroid,
+} from './utils/androidBridge';
+import { shouldShowImeSetupWizard } from './utils/imeSetupGate';
 import {
   ensurePresetEmojiFontStylesheet,
   registerAndInjectCustomFonts,
@@ -81,7 +86,14 @@ export default function App() {
   const [initialPreset] = useState<TalGolState>(() => getFirstInstallTalGolState());
   const [state, setState] = useState<TalGolState>(initialPreset);
   const [hydrated, setHydrated] = useState(false);
-  const [showIntro, setShowIntro] = useState<boolean>(!initialPreset.settings.skipIntro);
+  const [showIntro, setShowIntro] = useState<boolean>(() =>
+    isImeMode
+      ? false
+      : shouldShowImeSetupWizard({
+          nativeStatus: checkNativeImeStatus(),
+          savedImeEnabled: initialPreset.settings.imeEnabledInAndroid,
+        })
+  );
   const [showLovePopup, setShowLovePopup] = useState<boolean>(() => !isImeMode);
   const [activeTab, setActiveTab] = useState<HomeTab>('home');
   const [activePreviewLayoutId, setActivePreviewLayoutId] = useState<string>(() =>
@@ -182,6 +194,18 @@ export default function App() {
           lastHydratedNativeFpRef.current = '';
         }
       }
+      const nativeStatus = !isImeMode ? checkNativeImeStatus() : null;
+      if (nativeStatus !== null) {
+        const effectiveEnabled = nativeStatus.enabled || nativeStatus.selected;
+        loaded = {
+          ...loaded,
+          settings: {
+            ...loaded.settings,
+            imeEnabledInAndroid: effectiveEnabled,
+            imeSelectedAsActive: nativeStatus.selected,
+          },
+        };
+      }
       isDirtyByUserRef.current = false;
       setState(loaded);
       const preferredMainId = resolvePreferredMainLayoutId(
@@ -209,10 +233,12 @@ export default function App() {
         setShowIntro(false);
         setMobileShowPreview(false);
       } else {
-        const alreadyDone =
-          loaded.settings.skipIntro ||
-          (loaded.settings.imeEnabledInAndroid && loaded.settings.imeSelectedAsActive);
-        setShowIntro(!alreadyDone);
+        setShowIntro(
+          shouldShowImeSetupWizard({
+            nativeStatus,
+            savedImeEnabled: loaded.settings.imeEnabledInAndroid,
+          })
+        );
       }
       setHydrated(true);
     };
@@ -411,7 +437,10 @@ export default function App() {
           onContinue={() => {
             handleUpdateState((prev) => ({
               ...prev,
-              settings: { ...prev.settings, skipIntro: true },
+              settings: {
+                ...prev.settings,
+                skipIntro: prev.settings.imeEnabledInAndroid,
+              },
             }));
             setShowIntro(false);
           }}
