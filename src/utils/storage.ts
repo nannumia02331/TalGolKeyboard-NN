@@ -101,6 +101,12 @@ export function getFirstInstallTalGolState(): TalGolState {
   const fresh = mergeWithDefaults(FIRST_INSTALL_BACKUP_STATE);
   return {
     ...fresh,
+    settings: {
+      ...fresh.settings,
+      skipIntro: false,
+      imeEnabledInAndroid: false,
+      imeSelectedAsActive: false,
+    },
     effect: {
       ...fresh.effect,
       suggestionBarConfig: {

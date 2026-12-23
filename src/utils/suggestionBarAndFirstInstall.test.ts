@@ -64,7 +64,9 @@ describe('Suggestion Bar icon order persistence & first-install backup preset', 
     assert.equal(fresh.activeThemeId, 'theme-import-1797847977236');
     assert.equal(fresh.settings.defaultLayouts.main, 'layout-imp-1797846985097-gmug');
     assert.equal(fresh.settings.defaultLayouts.english, 'layout-imp-1797847092021-a109');
-    assert.equal(fresh.settings.skipIntro, true);
+    assert.equal(fresh.settings.skipIntro, false);
+    assert.equal(fresh.settings.imeEnabledInAndroid, false);
+    assert.equal(fresh.settings.imeSelectedAsActive, false);
     assert.equal(fresh.effect.suggestionBarConfig?.colorfulIcons, true);
     assert.equal(fresh.effect.keyboardTopShape, 'rounded');
     assert.equal(fresh.ruleSettings?.ultraBackspace, true);
