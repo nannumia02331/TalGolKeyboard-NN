@@ -3537,7 +3537,7 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                       <div className={`${GLASS_SUBCARD} p-2.5 space-y-2`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-slate-900">
-                            After Specific Char
+                            After Specific Char Rules
                           </span>
                           <button
                             type="button"
@@ -3670,7 +3670,7 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-slate-900">
-                            Next-Char Rule
+                            Next-Char Rules
                           </span>
                           <button
                             type="button"
@@ -3686,7 +3686,7 @@ export const LayoutEditorStudioTab: React.FC<LayoutEditorStudioTabProps> = ({
                             className="min-h-[28px] sm:min-h-[26px] px-2 py-0.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] sm:text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
                           >
                             <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                            Next-Char Rule
+                            Add Rule
                           </button>
                         </div>
 

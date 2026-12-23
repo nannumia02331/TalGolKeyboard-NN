@@ -68,6 +68,7 @@ import {
   RECENT_EMOJI_STORAGE_KEY,
 } from '../data/emojiCatalog';
 import {
+  ChangingModuleModes,
   CustomFontAsset,
   CustomSuggestionToolItem,
   EffectSettings,
@@ -85,6 +86,13 @@ import {
   SuggestionToolId,
   TalGolState,
 } from '../types/keyboard';
+import {
+  applyChangingModuleRules,
+  createChangingModuleEntry,
+  DEFAULT_CHANGING_MODULE_MODES,
+  hasAnyChangingMode,
+  upsertChangingModuleEntries,
+} from '../utils/changingModule';
 import {
   getNativeImeConnection,
   startNativeAndroidVoice,
@@ -540,6 +548,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const imeShadowRef = useRef(createShadowBuffer('', false));
 
   const readImeBeforeTextFast = useCallback((): string => {
+    if (changingDraftRef.current) {
+      const field = changingActiveFieldRef.current;
+      const val = changingDraftRef.current[field] ?? '';
+      return val.slice(0, Math.min(val.length, changingCursorRef.current));
+    }
     if (banglishAddDraftRef.current) {
       const field = banglishPanelActiveFieldRef.current;
       const val = banglishAddDraftRef.current[field] ?? '';
@@ -688,6 +701,25 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   const banglishPanelEnInputRef = useRef<HTMLInputElement | null>(null);
   const banglishPanelRef = useRef<HTMLDivElement | null>(null);
   const [banglishDockedReady, setBanglishDockedReady] = useState(false);
+  const [changingDraft, setChangingDraft] = useState<{
+    typingWord: string;
+    changingWord: string;
+    modes: ChangingModuleModes;
+  } | null>(null);
+  const [changingActiveField, setChangingActiveField] = useState<'typingWord' | 'changingWord'>(
+    'typingWord'
+  );
+  const changingDraftRef = useRef(changingDraft);
+  changingDraftRef.current = changingDraft;
+  const changingActiveFieldRef = useRef(changingActiveField);
+  changingActiveFieldRef.current = changingActiveField;
+  const changingCursorRef = useRef<number>(0);
+  const changingAnchorRef = useRef<number | null>(null);
+  const changingTypingInputRef = useRef<HTMLInputElement | null>(null);
+  const changingTargetInputRef = useRef<HTMLInputElement | null>(null);
+  const changingPanelRef = useRef<HTMLDivElement | null>(null);
+  const changingDatabaseRef = useRef(state.changingDatabase);
+  changingDatabaseRef.current = state.changingDatabase;
   const [pendingRankBoost, setPendingRankBoost] = useState<{
     word: string;
     query: string;
@@ -1559,6 +1591,46 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   );
 
   const applyCursorMove = useCallback((nextPos: number, prevPos?: number) => {
+    const activeChangingDraft = changingDraftRef.current;
+    if (activeChangingDraft) {
+      const field = changingActiveFieldRef.current;
+      const curVal = activeChangingDraft[field];
+      const inp =
+        field === 'changingWord' ? changingTargetInputRef.current : changingTypingInputRef.current;
+      const liveCurr = inp
+        ? inp.selectionDirection === 'backward'
+          ? inp.selectionStart ?? changingCursorRef.current
+          : inp.selectionEnd ?? changingCursorRef.current
+        : prevPos ?? changingCursorRef.current;
+      const liveAnchor =
+        changingAnchorRef.current ??
+        (inp && inp.selectionStart !== inp.selectionEnd
+          ? inp.selectionDirection === 'backward'
+            ? inp.selectionEnd
+            : inp.selectionStart
+          : null);
+      const step = resolveSelectionCursorMove({
+        selectionMode: selectionModeRef.current,
+        textLength: curVal.length,
+        currentCursor: liveCurr,
+        nextCursor: nextPos,
+        anchor: liveAnchor,
+      });
+      changingAnchorRef.current = step.anchor;
+      changingCursorRef.current = step.cursor;
+      requestAnimationFrame(() => {
+        const el =
+          field === 'changingWord' ? changingTargetInputRef.current : changingTypingInputRef.current;
+        if (!el || document.activeElement !== el) return;
+        isProgrammaticSelectionRef.current = true;
+        el.setSelectionRange(step.start, step.end, step.direction);
+        requestAnimationFrame(() => {
+          isProgrammaticSelectionRef.current = false;
+        });
+      });
+      return;
+    }
+
     const activeBanglishDraft = banglishAddDraftRef.current;
     if (activeBanglishDraft) {
       const field = banglishPanelActiveFieldRef.current;
@@ -1637,6 +1709,31 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   }, [imeOnlyMode]);
 
   const extendSelectionBackwardOneChar = useCallback((): boolean => {
+    const activeChangingDraft = changingDraftRef.current;
+    if (activeChangingDraft) {
+      const field = changingActiveFieldRef.current;
+      const curVal = activeChangingDraft[field];
+      const inp =
+        field === 'changingWord' ? changingTargetInputRef.current : changingTypingInputRef.current;
+      const liveHead =
+        inp && inp.selectionDirection === 'backward'
+          ? inp.selectionStart ?? changingCursorRef.current
+          : inp?.selectionEnd ?? changingCursorRef.current;
+      const step = stepSelectionBackward(curVal, liveHead, changingAnchorRef.current);
+      if (!step.changed) return false;
+      changingAnchorRef.current = step.anchor;
+      changingCursorRef.current = step.cursor;
+      if (inp) {
+        isProgrammaticSelectionRef.current = true;
+        inp.focus({ preventScroll: true });
+        inp.setSelectionRange(step.start, step.end, step.direction);
+        requestAnimationFrame(() => {
+          isProgrammaticSelectionRef.current = false;
+        });
+      }
+      return true;
+    }
+
     const activeBanglishDraft = banglishAddDraftRef.current;
     if (activeBanglishDraft) {
       const field = banglishPanelActiveFieldRef.current;
@@ -1786,6 +1883,88 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         return;
       }
 
+      const activeChangingDraft = changingDraftRef.current;
+      if (activeChangingDraft) {
+        const field = changingActiveFieldRef.current;
+        if (str === '\n') {
+          const entry = createChangingModuleEntry(
+            activeChangingDraft.typingWord,
+            activeChangingDraft.changingWord,
+            activeChangingDraft.modes
+          );
+          if (entry) {
+            onUpdateState((prev) => ({
+              ...prev,
+              changingDatabase: upsertChangingModuleEntries(prev.changingDatabase, [entry]).entries,
+            }));
+            setChangingDraft(null);
+            showToast(`"${entry.typingWord} ➽ ${entry.changingWord}" changing database এ যুক্ত হয়েছে`);
+          }
+          return;
+        }
+        const curVal = activeChangingDraft[field];
+        const curPos = Math.max(0, Math.min(curVal.length, changingCursorRef.current));
+        const curAnchor = changingAnchorRef.current;
+        const selStart =
+          curAnchor !== null
+            ? Math.min(curAnchor, curPos)
+            : Math.max(0, curPos - replaceBeforeCount);
+        const selEnd = curAnchor !== null ? Math.max(curAnchor, curPos) : curPos;
+        const rawBefore = curVal.slice(0, selStart);
+        const rawAfter = curVal.slice(selEnd);
+        const combined = rawBefore + str + rawAfter;
+        let nextCursor = selStart + str.length;
+        let finalFieldText = combined;
+
+        if (!isVoice) {
+          const ruled = applyCombinationRules(combined, nextCursor);
+          if (ruled.text !== combined) {
+            finalFieldText = ruled.text;
+            nextCursor = ruled.cursor;
+          }
+          if (activeLayout.keyModifyingRules) {
+            const modified = applyLayoutKeyModifyingRules(
+              finalFieldText,
+              nextCursor,
+              activeLayout.keyModifyingRules
+            );
+            if (modified.text !== finalFieldText) {
+              finalFieldText = modified.text;
+              nextCursor = modified.cursor;
+            }
+          }
+          if (activeLayout.replacingModule) {
+            const replaced = applyLayoutReplacingModule(
+              finalFieldText,
+              nextCursor,
+              activeLayout.replacingModule,
+              str
+            );
+            if (replaced.text !== finalFieldText) {
+              finalFieldText = replaced.text;
+              nextCursor = replaced.cursor;
+            }
+          }
+          triggerReactiveTypingBoost(false);
+        }
+
+        changingAnchorRef.current = null;
+        changingCursorRef.current = nextCursor;
+        setChangingDraft((curr) => (curr ? { ...curr, [field]: finalFieldText } : curr));
+        requestAnimationFrame(() => {
+          const inp =
+            field === 'changingWord' ? changingTargetInputRef.current : changingTypingInputRef.current;
+          if (inp && document.activeElement === inp) {
+            isProgrammaticSelectionRef.current = true;
+            inp.setSelectionRange(nextCursor, nextCursor);
+            requestAnimationFrame(() => {
+              isProgrammaticSelectionRef.current = false;
+            });
+          }
+        });
+        return;
+      }
+
       const activeBanglishDraft = banglishAddDraftRef.current;
       if (activeBanglishDraft) {
         const field = banglishPanelActiveFieldRef.current;
@@ -1913,6 +2092,18 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             nextCursor = replaced.cursor;
           }
         }
+        if (changingDatabaseRef.current && changingDatabaseRef.current.length > 0) {
+          const chg = applyChangingModuleRules(
+            finalText,
+            nextCursor,
+            changingDatabaseRef.current,
+            str
+          );
+          if (chg.changed) {
+            finalText = chg.text;
+            nextCursor = chg.cursor;
+          }
+        }
         setVoiceRanges((prev) =>
           reconcileVoiceRanges(prev, selStart, selEnd, finalText.length - rawBefore.length - rawAfter.length)
         );
@@ -1999,6 +2190,47 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           if (activeAiTarget === 'prompt') setAiPromptDraft(trimLast);
           else setAiChatDraft(trimLast);
         }
+        return;
+      }
+
+      const activeChangingDraft = changingDraftRef.current;
+      if (activeChangingDraft) {
+        const field = changingActiveFieldRef.current;
+        const curVal = activeChangingDraft[field];
+        const curPos = Math.max(0, Math.min(curVal.length, changingCursorRef.current));
+        const curAnchor = changingAnchorRef.current;
+        let nextVal = curVal;
+        let nextCursor = curPos;
+        if (curAnchor !== null && curAnchor !== curPos) {
+          const s = Math.min(curAnchor, curPos);
+          const e = Math.max(curAnchor, curPos);
+          nextVal = curVal.slice(0, s) + curVal.slice(e);
+          nextCursor = s;
+        } else if (forward) {
+          if (curPos >= curVal.length) return;
+          nextVal = curVal.slice(0, curPos) + curVal.slice(curPos + 1);
+          nextCursor = curPos;
+        } else {
+          if (curPos <= 0) return;
+          const chars = Array.from(curVal.slice(0, curPos));
+          const removed = chars.pop() ?? '';
+          nextVal = chars.join('') + curVal.slice(curPos);
+          nextCursor = curPos - removed.length;
+        }
+        changingAnchorRef.current = null;
+        changingCursorRef.current = nextCursor;
+        setChangingDraft((curr) => (curr ? { ...curr, [field]: nextVal } : curr));
+        requestAnimationFrame(() => {
+          const inp =
+            field === 'changingWord' ? changingTargetInputRef.current : changingTypingInputRef.current;
+          if (inp && document.activeElement === inp) {
+            isProgrammaticSelectionRef.current = true;
+            inp.setSelectionRange(nextCursor, nextCursor);
+            requestAnimationFrame(() => {
+              isProgrammaticSelectionRef.current = false;
+            });
+          }
+        });
         return;
       }
 
@@ -2718,6 +2950,13 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         }
         case 'Clear':
         case 'delete all':
+          if (changingDraftRef.current) {
+            const field = changingActiveFieldRef.current;
+            changingAnchorRef.current = null;
+            changingCursorRef.current = 0;
+            setChangingDraft((curr) => (curr ? { ...curr, [field]: '' } : curr));
+            break;
+          }
           if (banglishAddDraftRef.current) {
             const field = banglishPanelActiveFieldRef.current;
             banglishDraftAnchorRef.current = null;
@@ -2785,6 +3024,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           break;
         }
         case 'Left': {
+          if (changingDraftRef.current) {
+            const prevPos = changingCursorRef.current;
+            applyCursorMove(prevPos - 1, prevPos);
+            break;
+          }
           if (banglishAddDraftRef.current) {
             const prevPos = banglishDraftCursorRef.current;
             applyCursorMove(prevPos - 1, prevPos);
@@ -2798,6 +3042,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           break;
         }
         case 'Right': {
+          if (changingDraftRef.current) {
+            const prevPos = changingCursorRef.current;
+            applyCursorMove(prevPos + 1, prevPos);
+            break;
+          }
           if (banglishAddDraftRef.current) {
             const prevPos = banglishDraftCursorRef.current;
             applyCursorMove(prevPos + 1, prevPos);
@@ -3035,6 +3284,20 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             },
           }));
           break;
+        case 'Changing Module':
+          setBanglishAddDraft(null);
+          setPendingRankBoost(null);
+          clearPendingAddWord();
+          setChangingActiveField('typingWord');
+          changingActiveFieldRef.current = 'typingWord';
+          changingCursorRef.current = 0;
+          changingAnchorRef.current = null;
+          setChangingDraft({
+            typingWord: '',
+            changingWord: '',
+            modes: { ...DEFAULT_CHANGING_MODULE_MODES },
+          });
+          break;
       }
     },
     [
@@ -3125,8 +3388,15 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       let spaceBeforeText = '';
       let spaceMelodyCount = 0;
       if (key.role === 'space') {
+        const chgDraft = changingDraftRef.current;
         const draft = banglishAddDraftRef.current;
-        if (draft) {
+        if (chgDraft) {
+          const fieldText = chgDraft[changingActiveFieldRef.current];
+          spaceBeforeText = fieldText.slice(
+            0,
+            Math.min(fieldText.length, changingCursorRef.current)
+          );
+        } else if (draft) {
           const fieldText = draft[banglishPanelActiveFieldRef.current];
           spaceBeforeText = fieldText.slice(
             0,
@@ -3881,7 +4151,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       (selectionAnchorRef.current !== null && selectionAnchorRef.current !== cursorRef.current) ||
       (banglishAddDraftRef.current !== null &&
         banglishDraftAnchorRef.current !== null &&
-        banglishDraftAnchorRef.current !== banglishDraftCursorRef.current);
+        banglishDraftAnchorRef.current !== banglishDraftCursorRef.current) ||
+      (changingDraftRef.current !== null &&
+        changingAnchorRef.current !== null &&
+        changingAnchorRef.current !== changingCursorRef.current);
 
     if (
       isCursorTapKey &&
@@ -4209,18 +4482,19 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   }, [imeOnlyMode]);
 
   useEffect(() => {
-    if ((!banglishAddDraft && !pendingRankBoost) || typeof window === 'undefined') return;
+    if ((!banglishAddDraft && !changingDraft && !pendingRankBoost) || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (pendingRankBoostRef.current) setPendingRankBoost(null);
+        else if (changingDraftRef.current) setChangingDraft(null);
         else if (banglishAddDraftRef.current) setBanglishAddDraft(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [banglishAddDraft, pendingRankBoost]);
+  }, [banglishAddDraft, changingDraft, pendingRankBoost]);
 
-  const banglishDraftOpen = Boolean(banglishAddDraft);
+  const banglishDraftOpen = Boolean(banglishAddDraft || changingDraft);
   const lockedDockedHeightWhileDialogRef = useRef<number | null>(null);
   const lastDockedOverlayActiveRef = useRef<boolean>(false);
   const lastOverlayResetSentRef = useRef<boolean>(false);
@@ -4235,8 +4509,13 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     const conn = getNativeImeConnection();
     if (!conn) return;
     const box = keyboardBoxRef.current;
-    const banglishOpen = Boolean(banglishAddDraftRef.current) && !keyboardHidden;
-    const panel = banglishOpen ? banglishPanelRef.current : null;
+    const banglishOpen =
+      Boolean(banglishAddDraftRef.current || changingDraftRef.current) && !keyboardHidden;
+    const panel = banglishOpen
+      ? changingDraftRef.current
+        ? changingPanelRef.current
+        : banglishPanelRef.current
+      : null;
 
     // Never expand SoftInputWindow to fullscreen for docked dialogs (send clear only once).
     if (!lastOverlayResetSentRef.current) {
@@ -4250,7 +4529,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         const extraBar = resizeInlineOpen ? 128 : 0;
         const measuredH = box.offsetHeight + extraBar;
         if (banglishOpen) {
-          // Freeze the docked keyboard height while Banglish Dictionary is open so typing
+          // Freeze the docked keyboard height while compact dialogs are open so typing
           // Bengali glyphs or changing suggestions never oscillates the Android SoftInputWindow.
           if (lockedDockedHeightWhileDialogRef.current === null) {
             lockedDockedHeightWhileDialogRef.current = measuredH;
@@ -4258,7 +4537,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           }
           if (!lastDockedOverlayActiveRef.current) {
             lastDockedOverlayActiveRef.current = true;
-            conn.setDockedDialogOverlayHeight?.(true, 192);
+            conn.setDockedDialogOverlayHeight?.(true, changingDraftRef.current ? 228 : 192);
           }
         } else {
           lockedDockedHeightWhileDialogRef.current = null;
@@ -4348,15 +4627,23 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     };
   }, [imeOnlyMode, state.settings.floatingMode, banglishDraftOpen]);
 
+  const changingDraftOpen = Boolean(changingDraft);
+
   useEffect(() => {
     if (!banglishDraftOpen) return;
     if (imeOnlyMode && !state.settings.floatingMode && !banglishDockedReady) return;
+    if (changingDraftRef.current) {
+      const id = requestAnimationFrame(() => {
+        changingTypingInputRef.current?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(id);
+    }
     if (banglishPanelActiveFieldRef.current !== 'bangla') return;
     const id = requestAnimationFrame(() => {
       banglishPanelBnInputRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(id);
-  }, [banglishDraftOpen, banglishDockedReady, imeOnlyMode, state.settings.floatingMode]);
+  }, [banglishDraftOpen, changingDraftOpen, banglishDockedReady, imeOnlyMode, state.settings.floatingMode]);
 
   useEffect(() => {
     if (!imeOnlyMode) return;
@@ -4385,7 +4672,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
-        if (!state.settings.floatingMode && banglishAddDraftRef.current) {
+        if (!state.settings.floatingMode && (banglishAddDraftRef.current || changingDraftRef.current)) {
           return;
         }
         syncFloatingToAndroid();
@@ -5060,7 +5347,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             const renderBanglishDockedAboveKb = imeOnlyMode && !state.settings.floatingMode;
             const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
             let banglishPlacement: ReturnType<typeof computeBanglishDialogPlacement>;
-            if (banglishAddDraft && !renderBanglishDockedAboveKb) {
+            if ((banglishAddDraft || changingDraft) && !renderBanglishDockedAboveKb) {
               const kbRect = keyboardBoxRef.current?.getBoundingClientRect();
               const kbTop = kbRect ? kbRect.top : null;
               const prevCached = cachedBanglishPlacementRef.current;
@@ -5304,6 +5591,281 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                 </div>
               ) : null;
 
+            const closeChangingDialog = () => {
+              setChangingDraft(null);
+            };
+
+            const changingCard = changingDraft ? (
+              <div
+                ref={changingPanelRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Changing Module"
+                data-testid="changing-module-panel"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                style={
+                  renderBanglishDockedAboveKb
+                    ? undefined
+                    : { maxHeight: `${Math.min(260, Math.max(176, banglishPlacement.maxHeight + 36))}px` }
+                }
+                className="shrink-0 pointer-events-auto w-full max-w-[368px] rounded-2xl bg-white border border-violet-400/80 shadow-[0_14px_34px_-10px_rgba(124,58,237,0.35)] overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 text-white">
+                  <h3 className="text-[12px] font-bold tracking-wide leading-tight">
+                    Changing Module
+                  </h3>
+                  <button
+                    type="button"
+                    data-testid="changing-panel-close-btn"
+                    aria-label="Close Changing Module dialog"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeChangingDialog();
+                    }}
+                    className="w-6 h-6 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                </div>
+
+                <div className="px-2.5 pt-2 pb-2.5 space-y-2 bg-gradient-to-b from-violet-50/40 to-white">
+                  {/* Same-line 4 multi-toggle switches */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'both', label: 'Both' },
+                        { id: 'first', label: 'First' },
+                        { id: 'last', label: 'Last' },
+                        { id: 'type', label: 'Type' },
+                      ] as const
+                    ).map((sw) => {
+                      const active = changingDraft.modes[sw.id];
+                      return (
+                        <button
+                          key={sw.id}
+                          type="button"
+                          role="switch"
+                          aria-checked={active}
+                          data-testid={`changing-mode-${sw.id}-switch`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setChangingDraft((curr) =>
+                              curr
+                                ? {
+                                    ...curr,
+                                    modes: { ...curr.modes, [sw.id]: !curr.modes[sw.id] },
+                                  }
+                                : curr
+                            );
+                          }}
+                          className={`h-[26px] px-1.5 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white border-violet-600 shadow-xs'
+                              : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              active ? 'bg-amber-300' : 'bg-slate-300'
+                            }`}
+                          />
+                          <span>{sw.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Side-by-side typing word ➽ changing word inputs */}
+                  <div className="flex items-end gap-1.5">
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-600 block mb-0.5 truncate">
+                        typing word
+                      </span>
+                      <input
+                        ref={changingTypingInputRef}
+                        type="text"
+                        inputMode={imeOnlyMode ? 'none' : undefined}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        data-testid="changing-panel-typing-input"
+                        value={changingDraft.typingWord}
+                        onFocus={(e) => {
+                          setChangingActiveField('typingWord');
+                          changingActiveFieldRef.current = 'typingWord';
+                          changingCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onClick={(e) => {
+                          setChangingActiveField('typingWord');
+                          changingActiveFieldRef.current = 'typingWord';
+                          changingCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onSelect={(e) => {
+                          if (isProgrammaticSelectionRef.current) return;
+                          if (changingActiveFieldRef.current === 'typingWord') {
+                            changingCursorRef.current =
+                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                          }
+                        }}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const nextCaret = e.target.selectionStart ?? nextVal.length;
+                          changingActiveFieldRef.current = 'typingWord';
+                          changingCursorRef.current = nextCaret;
+                          setChangingDraft((curr) =>
+                            curr ? { ...curr, typingWord: nextVal } : curr
+                          );
+                        }}
+                        placeholder="typing word"
+                        className={`w-full h-[30px] leading-tight rounded-xl border px-2.5 text-xs font-semibold text-slate-900 focus:outline-none ${
+                          changingActiveField === 'typingWord'
+                            ? 'border-violet-600 bg-white ring-2 ring-violet-500/20'
+                            : 'border-slate-300 bg-slate-50/80'
+                        }`}
+                      />
+                    </div>
+
+                    <div className="shrink-0 pb-1.5 text-violet-600 text-sm font-bold leading-none">
+                      ➽
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-600 block mb-0.5 truncate">
+                        changing word
+                      </span>
+                      <input
+                        ref={changingTargetInputRef}
+                        type="text"
+                        inputMode={imeOnlyMode ? 'none' : undefined}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        data-testid="changing-panel-target-input"
+                        value={changingDraft.changingWord}
+                        onFocus={(e) => {
+                          setChangingActiveField('changingWord');
+                          changingActiveFieldRef.current = 'changingWord';
+                          changingCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onClick={(e) => {
+                          setChangingActiveField('changingWord');
+                          changingActiveFieldRef.current = 'changingWord';
+                          changingCursorRef.current =
+                            e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+                        }}
+                        onSelect={(e) => {
+                          if (isProgrammaticSelectionRef.current) return;
+                          if (changingActiveFieldRef.current === 'changingWord') {
+                            changingCursorRef.current =
+                              e.currentTarget.selectionEnd ?? e.currentTarget.value.length;
+                          }
+                        }}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          const nextCaret = e.target.selectionStart ?? nextVal.length;
+                          changingActiveFieldRef.current = 'changingWord';
+                          changingCursorRef.current = nextCaret;
+                          setChangingDraft((curr) =>
+                            curr ? { ...curr, changingWord: nextVal } : curr
+                          );
+                        }}
+                        placeholder="changing word"
+                        className={`w-full h-[30px] leading-tight rounded-xl border px-2.5 text-xs font-bold text-violet-950 focus:outline-none ${
+                          changingActiveField === 'changingWord'
+                            ? 'border-violet-600 bg-white ring-2 ring-violet-500/25'
+                            : 'border-violet-300 bg-violet-50/35'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="changing-panel-cancel-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeChangingDialog();
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="changing-panel-save-btn"
+                      disabled={
+                        !changingDraft.typingWord.trim() ||
+                        !changingDraft.changingWord.trim() ||
+                        !hasAnyChangingMode(changingDraft.modes)
+                      }
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const entry = createChangingModuleEntry(
+                          changingDraft.typingWord,
+                          changingDraft.changingWord,
+                          changingDraft.modes
+                        );
+                        if (!entry) return;
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          changingDatabase: upsertChangingModuleEntries(prev.changingDatabase, [
+                            entry,
+                          ]).entries,
+                        }));
+                        closeChangingDialog();
+                        showToast(
+                          `"${entry.typingWord} ➽ ${entry.changingWord}" changing database এ যুক্ত হয়েছে`
+                        );
+                      }}
+                      className="px-3.5 py-1 rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 disabled:opacity-45 text-white text-[11px] font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null;
+
+            const changingPortalDialogNode =
+              changingCard && !renderBanglishDockedAboveKb ? (
+                <div
+                  onClick={closeChangingDialog}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  style={{
+                    paddingTop: `${banglishPlacement.topPadding}px`,
+                  }}
+                  className="fixed inset-x-0 top-0 z-[130] flex items-start justify-center px-2.5 sm:px-3 pointer-events-none"
+                >
+                  {changingCard}
+                </div>
+              ) : null;
+
+            const changingDockedAboveKbNode =
+              changingCard && renderBanglishDockedAboveKb ? (
+                <div
+                  onClick={closeChangingDialog}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`w-full shrink-0 flex justify-center px-2.5 pt-2 pb-8 z-50 ${
+                    banglishDockedReady
+                      ? 'opacity-100 pointer-events-auto'
+                      : 'opacity-0 pointer-events-none'
+                  }`}
+                >
+                  {changingCard}
+                </div>
+              ) : null;
+
             const rankBoostDialogNode = pendingRankBoost ? (
               <div
                 onClick={() => setPendingRankBoost(null)}
@@ -5426,6 +5988,9 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           {typeof document !== 'undefined' && banglishPortalDialogNode
             ? createPortal(banglishPortalDialogNode, document.body)
             : banglishPortalDialogNode}
+          {typeof document !== 'undefined' && changingPortalDialogNode
+            ? createPortal(changingPortalDialogNode, document.body)
+            : changingPortalDialogNode}
           <div
             ref={stageRef}
             className={
@@ -5437,6 +6002,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             }
           >
           {banglishDockedAboveKbNode}
+          {changingDockedAboveKbNode}
 
           {(() => {
             const topShape = state.effect.keyboardTopShape ?? 'rounded';

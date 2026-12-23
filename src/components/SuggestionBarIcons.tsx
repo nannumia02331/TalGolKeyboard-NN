@@ -765,6 +765,23 @@ export const SUGGESTION_CUSTOM_ICON_OPTIONS: CustomToolIconOption[] = [
   { id: 'delete_line', label: 'Delete Line', render: (c = 'w-5 h-5') => <ColorDeleteLineSvg className={c} /> },
   { id: 'delete_para', label: 'Delete Para', render: (c = 'w-5 h-5') => <ColorDeleteParaSvg className={c} /> },
   { id: 'clear', label: 'Clear', render: (c = 'w-5 h-5') => <ColorClearSvg className={c} /> },
+  {
+    id: 'changing_module',
+    label: 'Changing Module',
+    render: (c = 'w-5 h-5') => (
+      <svg viewBox="0 0 24 24" fill="none" className={c}>
+        <rect x="2" y="2" width="20" height="20" rx="6" fill="url(#talgolChgGrad)" />
+        <defs>
+          <linearGradient id="talgolChgGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#6366f1" />
+            <stop offset="1" stopColor="#a855f7" />
+          </linearGradient>
+        </defs>
+        <path d="M7 9h9l-2.2-2.2" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M17 15H8l2.2 2.2" stroke="#fde68a" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
   // Navigation
   { id: 'left', label: 'Left', render: (c = 'w-5 h-5') => <ColorLeftSvg className={c} /> },
   { id: 'right', label: 'Right', render: (c = 'w-5 h-5') => <ColorRightSvg className={c} /> },
@@ -879,6 +896,18 @@ export const SUGGESTION_CUSTOM_ICON_OPTIONS: CustomToolIconOption[] = [
   { id: 'mono_delete_line', label: 'Del Line (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoDeleteLineSvg className={c} /> },
   { id: 'mono_delete_para', label: 'Del Para (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoDeleteParaSvg className={c} /> },
   { id: 'mono_clear', label: 'Clear (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoClearSvg className={c} /> },
+  {
+    id: 'mono_changing_module',
+    label: 'Changing Module (B&W)',
+    style: 'mono',
+    render: (c = 'w-5 h-5') => (
+      <svg viewBox="0 0 24 24" fill="none" className={c}>
+        <rect x="3" y="3" width="18" height="18" rx="4.5" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M7 9.5h9.5l-2.4-2.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M17 14.5H7.5l2.4 2.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
   { id: 'mono_eraser', label: 'Eraser (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoEraserSvg className={c} /> },
   { id: 'mono_left', label: 'Left (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoLeftSvg className={c} /> },
   { id: 'mono_right', label: 'Right (B&W)', style: 'mono', render: (c = 'w-5 h-5') => <MonoRightSvg className={c} /> },

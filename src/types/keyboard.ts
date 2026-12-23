@@ -57,6 +57,7 @@ export const LONG_PRESS_ACTIONS = [
   'delete all',
   'Toggle selection',
   'Clear',
+  'Changing Module',
   'Left',
   'Right',
   'Word left',
@@ -1499,11 +1500,27 @@ export interface TextShortcut {
   expansion: string;
 }
 
+export interface ChangingModuleModes {
+  both: boolean;
+  first: boolean;
+  last: boolean;
+  type: boolean;
+}
+
+export interface ChangingModuleEntry {
+  id: string;
+  typingWord: string;
+  changingWord: string;
+  modes: ChangingModuleModes;
+  createdAt?: number;
+}
+
 export interface TalGolState {
   settings: AppSettings;
   layouts: KeyboardLayout[];
   rules: KeyCombinationRule[];
   changeToRules?: ChangeToRule[];
+  changingDatabase?: ChangingModuleEntry[];
   ruleSettings: KeyRuleSettings;
   themes: KeyboardTheme[];
   activeThemeId: string;

@@ -7,7 +7,6 @@ import {
   Hash,
   PenTool,
   Plus,
-  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -566,18 +565,6 @@ export const ExtraRowsSettingsSection: React.FC<ExtraRowsSettingsSectionProps> =
               <ChevronDown className="w-3.5 h-3.5" />
             )}
             {editingEditorOpen ? 'Hide Text Editing Row Editor' : 'Edit Text Editing Tools'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setEditingKeys(DEFAULT_TEXT_EDITING_ROW_KEYS);
-              setSelectedEditKeyId(DEFAULT_TEXT_EDITING_ROW_KEYS[0].id);
-            }}
-            className="px-1.5 py-0.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset Default Tools
           </button>
         </div>
 

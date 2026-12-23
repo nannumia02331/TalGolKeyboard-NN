@@ -40,13 +40,22 @@ import {
   resetUserDictionary,
 } from '../../utils/wordSuggestionEngine';
 import { parseBulkDictionaryInput } from '../../utils/userDictionary';
+import {
+  DEFAULT_CHANGING_MODULE_MODES,
+  exportChangingModulePayload,
+  hasAnyChangingMode,
+  parseBulkChangingModuleInput,
+  parseChangingModuleBackupPayload,
+  upsertChangingModuleEntries,
+} from '../../utils/changingModule';
+import type { ChangingModuleModes } from '../../types/keyboard';
 
 interface BackupTabProps {
   state: TalGolState;
   onUpdateState: (updater: (prev: TalGolState) => TalGolState) => void;
 }
 
-type BackupFolder = 'backup/full' | 'backup/dictionary';
+type BackupFolder = 'backup/full' | 'backup/dictionary' | 'backup/changing';
 
 export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) => {
   const [statusMessage, setStatusMessage] = useState<{
@@ -61,6 +70,7 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
   const [nativeFiles, setNativeFiles] = useState<Record<BackupFolder, NativeBackupFileEntry[]>>({
     'backup/full': [],
     'backup/dictionary': [],
+    'backup/changing': [],
   });
   const [dictCounts, setDictCounts] = useState(() => ({
     bn: getUserDictionaryWords('bn').length,
@@ -69,15 +79,24 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
   }));
   const [pickerFolder, setPickerFolder] = useState<BackupFolder | null>(null);
   const [dictFileMode, setDictFileMode] = useState<'import' | 'restore'>('import');
+  const [changingFileMode, setChangingFileMode] = useState<'import' | 'restore'>('import');
   const [confirmResetDictOpen, setConfirmResetDictOpen] = useState(false);
+  const [confirmResetChangingOpen, setConfirmResetChangingOpen] = useState(false);
   const [showFullFolderInfo, setShowFullFolderInfo] = useState(false);
   const [showDictFolderInfo, setShowDictFolderInfo] = useState(false);
+  const [showChangingFolderInfo, setShowChangingFolderInfo] = useState(false);
   const [bulkWordLang, setBulkWordLang] = useState<'bn' | 'en' | 'banglish'>('bn');
   const [bulkWordText, setBulkWordText] = useState('');
   const [confirmBulkSaveOpen, setConfirmBulkSaveOpen] = useState(false);
+  const [bulkChangingModes, setBulkChangingModes] = useState<ChangingModuleModes>(
+    () => ({ ...DEFAULT_CHANGING_MODULE_MODES })
+  );
+  const [bulkChangingText, setBulkChangingText] = useState('');
+  const [confirmBulkChangingOpen, setConfirmBulkChangingOpen] = useState(false);
 
   const fullFileInputRef = useRef<HTMLInputElement | null>(null);
   const dictFileInputRef = useRef<HTMLInputElement | null>(null);
+  const changingFileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingBackupRef = useRef<{
     folder: BackupFolder;
     fileName: string;
@@ -111,6 +130,7 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
     setNativeFiles({
       'backup/full': listNativeBackupFiles('backup/full'),
       'backup/dictionary': listNativeBackupFiles('backup/dictionary'),
+      'backup/changing': listNativeBackupFiles('backup/changing'),
     });
   }, [showStatus]);
 
@@ -257,6 +277,12 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
     performSave('backup/dictionary', `talgol_dictionary_all_${dateStamp}`, payload);
   };
 
+  const handleBackupChangingAll = () => {
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const payload = exportChangingModulePayload(state.changingDatabase);
+    performSave('backup/changing', `talgol_changing_database_${dateStamp}`, payload);
+  };
+
   const applyImportedJson = (
     folder: BackupFolder,
     rawText: string,
@@ -289,6 +315,35 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
         showStatus(
           'success',
           `ডিকশনারি ইম্পোর্ট হয়েছে (${fileLabel}): বাংলা +${res.addedBn} (মোট ${res.totalBn}), English +${res.addedEn} (মোট ${res.totalEn}), EN⇁BN +${res.addedBanglish} (মোট ${res.totalBanglish})`
+        );
+        return;
+      }
+
+      if (folder === 'backup/changing') {
+        const parsedEntries = parseChangingModuleBackupPayload(parsed);
+        if (!parsedEntries) {
+          throw new Error('Invalid changing database JSON');
+        }
+        if (mode === 'restore') {
+          onUpdateState((prev) => ({
+            ...prev,
+            changingDatabase: parsedEntries,
+          }));
+          showStatus(
+            'success',
+            `Changing Database রিস্টোর হয়েছে (${fileLabel}): মোট ${parsedEntries.length} টি নিয়ম`
+          );
+          return;
+        }
+        const merged = upsertChangingModuleEntries(state.changingDatabase, parsedEntries);
+        onUpdateState((prev) => ({
+          ...prev,
+          changingDatabase: upsertChangingModuleEntries(prev.changingDatabase, parsedEntries)
+            .entries,
+        }));
+        showStatus(
+          'success',
+          `Changing Database ইম্পোর্ট হয়েছে (${fileLabel}): নতুন +${merged.added}, আপডেট ${merged.updated}, মোট ${merged.entries.length}`
         );
         return;
       }
@@ -334,7 +389,11 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
         folder,
         content,
         file.name,
-        folder === 'backup/dictionary' ? dictFileMode : 'import'
+        folder === 'backup/dictionary'
+          ? dictFileMode
+          : folder === 'backup/changing'
+          ? changingFileMode
+          : 'import'
       );
     } finally {
       e.target.value = '';
@@ -343,7 +402,8 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
   };
 
   const openSafOrFileInput = async (folder: BackupFolder, mode: 'import' | 'restore') => {
-    setDictFileMode(mode);
+    if (folder === 'backup/dictionary') setDictFileMode(mode);
+    if (folder === 'backup/changing') setChangingFileMode(mode);
     if (inApk) {
       const safPromise = requestNativeSafImport(folder);
       if (safPromise) {
@@ -357,12 +417,17 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
       }
     }
     if (folder === 'backup/dictionary') dictFileInputRef.current?.click();
+    else if (folder === 'backup/changing') changingFileInputRef.current?.click();
     else fullFileInputRef.current?.click();
   };
 
   const triggerImport = (folder: BackupFolder) => {
     if (folder === 'backup/dictionary') {
       void openSafOrFileInput('backup/dictionary', 'import');
+      return;
+    }
+    if (folder === 'backup/changing') {
+      void openSafOrFileInput('backup/changing', 'import');
       return;
     }
     const available = nativeFiles[folder] || [];
@@ -381,6 +446,25 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
       return;
     }
     void openSafOrFileInput('backup/dictionary', 'restore');
+  };
+
+  const triggerRestoreChanging = () => {
+    setChangingFileMode('restore');
+    const available = nativeFiles['backup/changing'] || [];
+    if (inApk && available.length > 0) {
+      setPickerFolder((prev) => (prev === 'backup/changing' ? null : 'backup/changing'));
+      return;
+    }
+    void openSafOrFileInput('backup/changing', 'restore');
+  };
+
+  const handleResetChangingDatabase = () => {
+    onUpdateState((prev) => ({
+      ...prev,
+      changingDatabase: [],
+    }));
+    setConfirmResetChangingOpen(false);
+    showStatus('success', 'Changing Database রিসেট করা হয়েছে');
   };
 
   const handleResetDictionary = () => {
@@ -425,6 +509,48 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
     const langLabel =
       bulkWordLang === 'bn' ? 'Bengali' : bulkWordLang === 'en' ? 'English' : 'Banglish';
     showStatus('success', `${langLabel} ডিকশনারিতে +${res.added} টি নতুন শব্দ যুক্ত হয়েছে`);
+  };
+
+  const changingEntriesCount = state.changingDatabase?.length ?? 0;
+  const pendingBulkChangingParsed = parseBulkChangingModuleInput(
+    bulkChangingText,
+    bulkChangingModes
+  );
+
+  const toggleBulkChangingMode = (mode: keyof ChangingModuleModes) => {
+    setBulkChangingModes((prev) => ({ ...prev, [mode]: !prev[mode] }));
+  };
+
+  const handleOpenBulkChangingConfirm = () => {
+    if (!hasAnyChangingMode(bulkChangingModes)) {
+      showStatus('error', 'কমপক্ষে একটি অপশন চালু করুন (Both, First, Last, বা Type)');
+      return;
+    }
+    if (pendingBulkChangingParsed.length === 0) {
+      showStatus('error', 'সঠিক ফরম্যাটে লিখুন (যেমন: আশচরয=আশ্চর্য)');
+      return;
+    }
+    setConfirmBulkChangingOpen(true);
+  };
+
+  const handleConfirmBulkChangingSave = () => {
+    const merged = upsertChangingModuleEntries(
+      state.changingDatabase,
+      pendingBulkChangingParsed
+    );
+    onUpdateState((prev) => ({
+      ...prev,
+      changingDatabase: upsertChangingModuleEntries(
+        prev.changingDatabase,
+        pendingBulkChangingParsed
+      ).entries,
+    }));
+    setConfirmBulkChangingOpen(false);
+    setBulkChangingText('');
+    showStatus(
+      'success',
+      `Changing Database এ যুক্ত হয়েছে: নতুন +${merged.added}, আপডেট ${merged.updated}, মোট ${merged.entries.length}`
+    );
   };
 
   const handleImportFromNativeFolder = (
@@ -509,6 +635,13 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
         type="file"
         accept=".json,application/json"
         onChange={(e) => handleFileInput('backup/dictionary', e)}
+        className="hidden"
+      />
+      <input
+        ref={changingFileInputRef}
+        type="file"
+        accept=".json,application/json"
+        onChange={(e) => handleFileInput('backup/changing', e)}
         className="hidden"
       />
 
@@ -789,6 +922,191 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
             Save
           </button>
         </div>
+
+        {/* Row 4: Changing Database Backup & Import */}
+        <div
+          data-testid="backup-changing-section"
+          className="bg-violet-50/40 border border-violet-200/70 rounded-2xl p-3 sm:p-3.5 space-y-2 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="changing-db-title-toggle"
+              onClick={() => setShowChangingFolderInfo((v) => !v)}
+              className="flex items-center gap-2 text-left"
+            >
+              <span className="w-5 h-5 rounded-md bg-violet-600 text-white text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0">
+                4
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-violet-950 tracking-tight flex items-center gap-1.5">
+                <RefreshCw className="w-4 h-4 text-violet-600 shrink-0" />
+                <span>Changing Database</span>
+              </span>
+            </button>
+            <span
+              data-testid="changing-db-count-badge"
+              className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 border border-violet-200 tabular-nums"
+            >
+              Rules: {changingEntriesCount}
+            </span>
+          </div>
+
+          {showChangingFolderInfo && (
+            <div
+              data-testid="changing-db-folder-info"
+              className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5 pl-7"
+            >
+              <Folder className="w-3 h-3 text-violet-600" />
+              <span>TalGol/backup/changing/</span>
+              {inApk && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono-tabular">
+                    {nativeFiles['backup/changing'].length} files
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              data-testid="backup-changing-btn"
+              onClick={handleBackupChangingAll}
+              className="px-2 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center justify-center gap-1 min-h-[30px] transition-colors shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Backup
+            </button>
+            <button
+              type="button"
+              data-testid="restore-changing-btn"
+              onClick={triggerRestoreChanging}
+              className="px-2 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-1 min-h-[30px] transition-colors shadow-xs"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Restore
+            </button>
+            <button
+              type="button"
+              data-testid="import-changing-btn"
+              onClick={() => triggerImport('backup/changing')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold flex items-center justify-center gap-1 min-h-[30px] transition-colors shadow-xs"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import
+            </button>
+            <button
+              type="button"
+              data-testid="reset-changing-btn"
+              onClick={() => setConfirmResetChangingOpen(true)}
+              className="px-2 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center justify-center gap-1 min-h-[30px] transition-colors shadow-xs"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+          </div>
+
+          {pickerFolder === 'backup/changing' && (
+            <div className="rounded-xl bg-white/95 border border-violet-200/70 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-800">
+                  TalGol/backup/changing/ ফোল্ডারের ফাইল
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void openSafOrFileInput('backup/changing', changingFileMode)}
+                  className="text-violet-700 hover:underline font-semibold flex items-center gap-1"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  Browse Other File
+                </button>
+              </div>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {nativeFiles['backup/changing'].map((f) => (
+                  <button
+                    key={f.name}
+                    type="button"
+                    onClick={() =>
+                      handleImportFromNativeFolder('backup/changing', f.name, changingFileMode)
+                    }
+                    className="w-full text-left px-2 py-0.5 rounded-lg bg-violet-50/30 border border-violet-100 hover:border-violet-400 text-xs flex items-center justify-between"
+                  >
+                    <span className="font-medium text-slate-900 truncate">{f.name}</span>
+                    <span className="text-[11px] text-violet-700 font-semibold shrink-0 ml-2">
+                      {changingFileMode === 'restore' ? 'Restore' : 'Import'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Row 5: Word Changing Module (Bulk Add) */}
+        <div
+          data-testid="word-changing-module-section"
+          className="bg-fuchsia-50/40 border border-fuchsia-200/70 rounded-2xl p-3 sm:p-3.5 space-y-2.5 shadow-xs"
+        >
+          <div className="flex items-center gap-2">
+            <span className="w-5 h-5 rounded-md bg-fuchsia-600 text-white text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0">
+              5
+            </span>
+            <h3 className="text-xs sm:text-sm font-bold text-fuchsia-950 flex items-center gap-1.5">
+              <Plus className="w-4 h-4 text-fuchsia-600 shrink-0" />
+              <span>Word Changing Module</span>
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { id: 'both', label: 'Both' },
+                { id: 'first', label: 'First' },
+                { id: 'last', label: 'Last' },
+                { id: 'type', label: 'Type' },
+              ] as const
+            ).map((opt) => {
+              const active = bulkChangingModes[opt.id];
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`bulk-changing-mode-${opt.id}-btn`}
+                  aria-pressed={active}
+                  onClick={() => toggleBulkChangingMode(opt.id)}
+                  className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${
+                    active
+                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white border-violet-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <textarea
+            data-testid="bulk-changing-input"
+            value={bulkChangingText}
+            onChange={(e) => setBulkChangingText(e.target.value)}
+            rows={4}
+            placeholder={'আশচরয=আশ্চর্য\nসপন=সপ্ন\nবিসসাস=বিশ্বাস\nপরোথম=প্রথম'}
+            className="w-full rounded-xl border border-fuchsia-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30 focus:border-fuchsia-500 resize-y"
+          />
+
+          <button
+            type="button"
+            data-testid="bulk-changing-save-btn"
+            onClick={handleOpenBulkChangingConfirm}
+            className="w-full py-1.5 px-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 min-h-[32px] transition-colors shadow-xs"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Save
+          </button>
+        </div>
       </div>
 
       {confirmResetDictOpen && (
@@ -872,6 +1190,95 @@ export const BackupTab: React.FC<BackupTabProps> = ({ state, onUpdateState }) =>
                 data-testid="bulk-word-confirm-btn"
                 onClick={handleConfirmBulkSave}
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmResetChangingOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Changing Database"
+          data-testid="reset-changing-dialog"
+          className="fixed inset-0 z-[120] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-rose-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">Reset Changing Database?</h4>
+                <p className="text-xs text-slate-600">
+                  সব Changing Module এন্ট্রি মুছে যাবে।
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="reset-changing-cancel-btn"
+                onClick={() => setConfirmResetChangingOpen(false)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="reset-changing-confirm-btn"
+                onClick={handleResetChangingDatabase}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmBulkChangingOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Word Changing Module"
+          data-testid="bulk-changing-confirm-dialog"
+          className="fixed inset-0 z-[120] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-fuchsia-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-fuchsia-100 text-fuchsia-600 flex items-center justify-center shrink-0">
+                <Plus className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Save to Changing Database?
+                </h4>
+                <p className="text-xs text-slate-600">
+                  {pendingBulkChangingParsed.length} টি নিয়ম (
+                  {(['both', 'first', 'last', 'type'] as const)
+                    .filter((m) => bulkChangingModes[m])
+                    .map((m) => m[0].toUpperCase() + m.slice(1))
+                    .join(', ')}
+                  ) Changing Database এ যুক্ত হবে।
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="bulk-changing-cancel-btn"
+                onClick={() => setConfirmBulkChangingOpen(false)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="bulk-changing-confirm-btn"
+                onClick={handleConfirmBulkChangingSave}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white text-xs font-bold"
               >
                 Confirm
               </button>

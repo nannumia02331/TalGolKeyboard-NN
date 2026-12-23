@@ -155,6 +155,9 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
   return {
     ...INITIAL_TALGOL_STATE,
     ...partial,
+    changingDatabase: Array.isArray(partial.changingDatabase)
+      ? partial.changingDatabase
+      : [],
     settings: {
       ...INITIAL_TALGOL_STATE.settings,
       ...(partial.settings ?? {}),
