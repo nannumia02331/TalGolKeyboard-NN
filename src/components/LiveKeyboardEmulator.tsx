@@ -127,6 +127,7 @@ import {
 import { applySmartVoiceFormatting, mergeAiVoiceHubConfig } from '../utils/aiVoiceHub';
 import { AiTypingTarget, TalGolAiStudioPanel } from './TalGolAiStudioPanel';
 import { TalGolTaskMenuPanel } from './TalGolTaskMenuPanel';
+import { ClipboardPanel } from './ClipboardPanel';
 import {
   getEffectiveSuggestionToolOrder,
   isSuggestionToolVisible,
@@ -445,28 +446,6 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     }
     return ['TalGol Keyboard', 'রামনাথের ভিটা গাইবান্ধা।'];
   });
-  const [lockedClipboardItems, setLockedClipboardItems] = useState<string[]>(() => {
-    try {
-      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('talgol_clipboard_locked_v1') : null;
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
-      }
-    } catch {
-      // ignore
-    }
-    return [];
-  });
-  const [selectedClipItem, setSelectedClipItem] = useState<string | null>(null);
-  const [clipDeleteAfterInsert, setClipDeleteAfterInsert] = useState(false);
-  const [clipEnterAfterInsert, setClipEnterAfterInsert] = useState(false);
-  const [clipSpaceAfterInsert, setClipSpaceAfterInsert] = useState(false);
-  const [clipCommaAfterInsert, setClipCommaAfterInsert] = useState(false);
-  const [clipTextAfterInsert, setClipTextAfterInsert] = useState(false);
-  const [clipCustomAfterText, setClipCustomAfterText] = useState('।');
-  const [clipImportOpen, setClipImportOpen] = useState(false);
-  const [clipImportDraft, setClipImportDraft] = useState('');
-  const clipFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [currentLayoutId, setCurrentLayoutId] = useState<string>(
     activePreviewLayoutId || state.settings.defaultLayouts.main
@@ -1452,61 +1431,6 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     },
     [persistClipboardList]
   );
-
-  const persistLockedClipboard = useCallback((list: string[]) => {
-    try {
-      window.localStorage.setItem('talgol_clipboard_locked_v1', JSON.stringify(list));
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const toggleLockClipboardItem = useCallback(
-    (item: string) => {
-      setLockedClipboardItems((prev) => {
-        const exists = prev.includes(item);
-        const next = exists ? prev.filter((x) => x !== item) : [...prev, item];
-        persistLockedClipboard(next);
-        showToast(exists ? 'Unlocked clipboard item' : 'Locked clipboard item');
-        return next;
-      });
-    },
-    [persistLockedClipboard, showToast]
-  );
-
-  const removeClipboardItem = useCallback(
-    (item: string, force = false) => {
-      if (!force && lockedClipboardItems.includes(item)) {
-        showToast('Locked item — unlock first');
-        return;
-      }
-      setClipboard((prev) => {
-        const next = prev.filter((x) => x !== item);
-        persistClipboardList(next);
-        return next;
-      });
-      setSelectedClipItem((curr) => (curr === item ? null : curr));
-      getNativeImeConnection()?.deleteClipboardItem?.(item);
-    },
-    [lockedClipboardItems, persistClipboardList, showToast]
-  );
-
-  const clearClipboardAll = useCallback(() => {
-    setClipboard((prev) => {
-      const preserved = prev.filter((x) => lockedClipboardItems.includes(x));
-      persistClipboardList(preserved);
-      if (preserved.length === 0) {
-        getNativeImeConnection()?.clearClipboardHistory?.();
-      }
-      showToast(
-        preserved.length > 0
-          ? `Cleared unlocked items (${preserved.length} locked kept)`
-          : 'Cleared clipboard'
-      );
-      return preserved;
-    });
-    setSelectedClipItem(null);
-  }, [lockedClipboardItems, persistClipboardList, showToast]);
 
   const refreshClipboardHistory = useCallback(() => {
     const conn = getNativeImeConnection();
@@ -8743,365 +8667,32 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                       />
                     </div>
                   ) : activeSubPanel === 'clipboard' ? (
-                    <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
-                      {/* Left Clipboard Items List */}
-                      <div
-                        className="flex-1 min-w-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-2 space-y-2"
-                        style={{ WebkitOverflowScrolling: 'touch' }}
-                      >
-                        <input
-                          ref={clipFileInputRef}
-                          type="file"
-                          accept=".txt,text/plain"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (!file) return;
-                            try {
-                              const rawText = await file.text();
-                              const lines = rawText
-                                .split(/\r?\n/)
-                                .map((l) => l.trim())
-                                .filter(Boolean);
-                              if (lines.length === 0) {
-                                showToast('ফাইলে কোনো টেক্সট পাওয়া যায়নি');
-                                return;
-                              }
-                              setClipboard((prev) => {
-                                const merged = [...lines, ...prev.filter((x) => !lines.includes(x))].slice(0, 30);
-                                persistClipboardList(merged);
-                                return merged;
-                              });
-                              setClipImportOpen(false);
-                              showToast(`Imported ${lines.length} clipboard items`);
-                            } catch {
-                              showToast('Import failed');
-                            }
-                          }}
-                        />
-
-                        {clipImportOpen && (
-                          <div style={themedCardStyle} className="p-2 space-y-1.5">
-                            <div className="text-[10px] font-bold opacity-85">
-                              Import to Clipboard
-                            </div>
-                            <textarea
-                              rows={2}
-                              value={clipImportDraft}
-                              onChange={(e) => setClipImportDraft(e.target.value)}
-                              placeholder="নতুন লেখা লিখুন বা পেস্ট করুন..."
-                              className="w-full rounded-lg bg-black/25 border border-white/15 px-2 py-1 text-[11px] focus:outline-none"
-                            />
-                            <div className="flex flex-wrap gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const clean = clipImportDraft.trim();
-                                  if (!clean) return;
-                                  pushClipboardItem(clean);
-                                  setSelectedClipItem(clean);
-                                  setClipImportDraft('');
-                                  setClipImportOpen(false);
-                                  showToast('Added to clipboard');
-                                }}
-                                style={{ backgroundColor: activeTheme.accentColor, color: activeAccentText }}
-                                className="px-2 py-1 rounded text-[10px] font-semibold"
-                              >
-                                Add
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (navigator.clipboard?.readText) {
-                                    navigator.clipboard
-                                      .readText()
-                                      .then((txt) => {
-                                        if (txt.trim()) {
-                                          pushClipboardItem(txt.trim());
-                                          setSelectedClipItem(txt.trim());
-                                          setClipImportOpen(false);
-                                          showToast('Imported from system clipboard');
-                                        }
-                                      })
-                                      .catch(() => showToast('Clipboard permission needed'));
-                                  }
-                                }}
-                                className="px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold"
-                              >
-                                System Paste
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => clipFileInputRef.current?.click()}
-                                className="px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-[10px] font-semibold"
-                              >
-                                .txt File
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {clipTextAfterInsert && (
-                          <div style={themedCardStyle} className="p-2 flex items-center gap-1.5">
-                            <span className="text-[10px] font-semibold whitespace-nowrap opacity-85">
-                              Text after:
-                            </span>
-                            <input
-                              type="text"
-                              value={clipCustomAfterText}
-                              onChange={(e) => setClipCustomAfterText(e.target.value)}
-                              placeholder="e.g. । or -"
-                              className="flex-1 min-w-0 rounded bg-black/25 border border-white/15 px-2 py-0.5 text-[11px] focus:outline-none"
-                            />
-                          </div>
-                        )}
-
-                        {clipboard.length === 0 ? (
-                          <div
-                            style={themedCardStyle}
-                            className="px-3 py-5 text-center text-xs font-medium opacity-85"
-                          >
-                            ক্লিপবোর্ডে এখনো কোনো লেখা কপি করা হয়নি
-                          </div>
-                        ) : (
-                          (() => {
-                            const activeClipSelection =
-                              selectedClipItem && clipboard.includes(selectedClipItem)
-                                ? selectedClipItem
-                                : clipboard[0] ?? null;
-                            return clipboard.map((clip, i) => {
-                              const isLocked = lockedClipboardItems.includes(clip);
-                              const isSelected = activeClipSelection === clip;
-                              return (
-                                <div
-                                  key={`${i}-${clip.slice(0, 20)}`}
-                                  style={{
-                                    ...themedCardStyle,
-                                    boxShadow: isSelected
-                                      ? `0 0 0 2px ${activeTheme.accentColor}`
-                                      : themedCardStyle.boxShadow,
-                                  }}
-                                  className="flex items-start gap-1.5 px-2.5 py-2 transition-transform"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedClipItem(clip)}
-                                    title="Select clipboard item for Lock / Delete"
-                                    className={`mt-0.5 w-4 h-4 rounded-full border shrink-0 flex items-center justify-center text-[9px] font-bold ${
-                                      isSelected
-                                        ? 'border-transparent'
-                                        : 'border-current opacity-55 hover:opacity-90'
-                                    }`}
-                                    style={
-                                      isSelected
-                                        ? {
-                                            backgroundColor: activeTheme.accentColor,
-                                            color: activeAccentText,
-                                          }
-                                        : undefined
-                                    }
-                                  >
-                                    {isSelected ? '✓' : ''}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedClipItem(clip);
-                                      if (imeOnlyMode) {
-                                        getNativeImeConnection()?.copyToSystemClipboard?.(clip);
-                                      }
-                                      const suffix =
-                                        (clipCommaAfterInsert ? ', ' : '') +
-                                        (clipSpaceAfterInsert ? ' ' : '') +
-                                        (clipTextAfterInsert ? clipCustomAfterText : '') +
-                                        (clipEnterAfterInsert ? '\n' : '');
-                                      insertStringAtCursor(clip + suffix);
-                                      if (clipDeleteAfterInsert && !isLocked) {
-                                        removeClipboardItem(clip);
-                                      }
-                                    }}
-                                    className="flex-1 min-w-0 text-left text-xs font-medium leading-relaxed break-words whitespace-pre-wrap line-clamp-3"
-                                  >
-                                    {clip}
-                                  </button>
-                                  {isLocked && (
-                                    <span
-                                      className="shrink-0 mt-0.5 opacity-85"
-                                      title="Locked"
-                                    >
-                                      <Lock className="w-3 h-3" />
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            });
-                          })()
-                        )}
-                      </div>
-
-                      {/* Right-Side Vertically Scrollable Action Rail (All 11 Options) */}
-                      <div
-                        className="w-[98px] sm:w-[112px] shrink-0 border-l border-white/15 bg-black/30 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y p-1.5 flex flex-col gap-1.5"
-                        style={{ WebkitOverflowScrolling: 'touch' }}
-                      >
-                        {(() => {
-                          const targetItem =
-                            selectedClipItem && clipboard.includes(selectedClipItem)
-                              ? selectedClipItem
-                              : clipboard[0] ?? null;
-                          const isTargetLocked = targetItem
-                            ? lockedClipboardItems.includes(targetItem)
-                            : false;
-
-                          const railBtnBase =
-                            'w-full px-1.5 py-1.5 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 text-left transition-all active:scale-95 shrink-0 border';
-                          const activeRailStyle: React.CSSProperties = {
-                            backgroundColor: activeTheme.accentColor,
-                            color: activeAccentText,
-                            borderColor: activeTheme.accentColor,
-                          };
-                          const idleRailClass =
-                            'bg-white/10 hover:bg-white/20 text-white border-white/10';
-
-                          return (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!targetItem) {
-                                    showToast('No clipboard item selected');
-                                    return;
-                                  }
-                                  toggleLockClipboardItem(targetItem);
-                                }}
-                                style={isTargetLocked ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${isTargetLocked ? '' : idleRailClass}`}
-                              >
-                                {isTargetLocked ? (
-                                  <Unlock className="w-3 h-3 shrink-0" />
-                                ) : (
-                                  <Lock className="w-3 h-3 shrink-0" />
-                                )}
-                                <span className="truncate">{isTargetLocked ? 'Unlock' : 'Lock'}</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!targetItem) {
-                                    showToast('No clipboard item selected');
-                                    return;
-                                  }
-                                  removeClipboardItem(targetItem);
-                                }}
-                                className={`${railBtnBase} ${idleRailClass}`}
-                              >
-                                <Trash2 className="w-3 h-3 shrink-0 text-rose-300" />
-                                <span className="truncate">Delete</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => deleteOneChar(false)}
-                                className={`${railBtnBase} ${idleRailClass}`}
-                                title="Backspace"
-                              >
-                                <Delete className="w-3 h-3 shrink-0 text-amber-300" />
-                                <span className="truncate">Backspace</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipDeleteAfterInsert((v) => !v)}
-                                style={clipDeleteAfterInsert ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipDeleteAfterInsert ? '' : idleRailClass}`}
-                              >
-                                <Eraser className="w-3 h-3 shrink-0" />
-                                <span className="leading-tight">Delete after insert</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipEnterAfterInsert((v) => !v)}
-                                style={clipEnterAfterInsert ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipEnterAfterInsert ? '' : idleRailClass}`}
-                              >
-                                <CornerDownLeft className="w-3 h-3 shrink-0" />
-                                <span className="leading-tight">Enter after insert</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipSpaceAfterInsert((v) => !v)}
-                                style={clipSpaceAfterInsert ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipSpaceAfterInsert ? '' : idleRailClass}`}
-                              >
-                                <GripHorizontal className="w-3 h-3 shrink-0" />
-                                <span className="leading-tight">Space after insert</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipCommaAfterInsert((v) => !v)}
-                                style={clipCommaAfterInsert ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipCommaAfterInsert ? '' : idleRailClass}`}
-                              >
-                                <span className="w-3 text-center font-bold shrink-0">,</span>
-                                <span className="leading-tight">Comma after insert</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipTextAfterInsert((v) => !v)}
-                                style={clipTextAfterInsert ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipTextAfterInsert ? '' : idleRailClass}`}
-                              >
-                                <Type className="w-3 h-3 shrink-0" />
-                                <span className="leading-tight">Text after insert</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => executeAction('Undo')}
-                                className={`${railBtnBase} ${idleRailClass}`}
-                              >
-                                <Undo2 className="w-3 h-3 shrink-0" />
-                                <span className="truncate">Undo</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => executeAction('Redo')}
-                                className={`${railBtnBase} ${idleRailClass}`}
-                              >
-                                <Redo2 className="w-3 h-3 shrink-0" />
-                                <span className="truncate">Redo</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setClipImportOpen((v) => !v)}
-                                style={clipImportOpen ? activeRailStyle : undefined}
-                                className={`${railBtnBase} ${clipImportOpen ? '' : idleRailClass}`}
-                              >
-                                <Upload className="w-3 h-3 shrink-0" />
-                                <span className="truncate">Import</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={clearClipboardAll}
-                                className={`${railBtnBase} bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border-rose-400/30`}
-                              >
-                                <RotateCcw className="w-3 h-3 shrink-0" />
-                                <span className="truncate">Clear</span>
-                              </button>
-                            </>
-                          );
-                        })()}
-                      </div>
-                    </div>
+                    <ClipboardPanel
+                      items={clipboard}
+                      accentColor={activeTheme.accentColor}
+                      accentTextColor={activeAccentText}
+                      keyBgStyle={themedCardStyle}
+                      specialBtnStyle={specialBtnStyle}
+                      textColor={ks.textColor}
+                      onReplaceItems={(nextItems) => {
+                        setClipboard(nextItems);
+                        persistClipboardList(nextItems);
+                      }}
+                      onDeleteItemsNative={(deletedItems) => {
+                        const conn = getNativeImeConnection();
+                        deletedItems.forEach((item) => conn?.deleteClipboardItem?.(item));
+                      }}
+                      onClearAllNative={() => {
+                        getNativeImeConnection()?.clearClipboardHistory?.();
+                      }}
+                      onPasteText={(val) => insertStringAtCursor(val)}
+                      onBackspace={() => deleteOneChar()}
+                      onEnter={() => executeAction('Enter')}
+                      onUndo={() => executeAction('Undo')}
+                      onRedo={() => executeAction('Redo')}
+                      onReturnToMain={() => setActiveSubPanel('none')}
+                      onShowToast={showToast}
+                    />
                   ) : (
                   <div
                     onScroll={(e) => {
