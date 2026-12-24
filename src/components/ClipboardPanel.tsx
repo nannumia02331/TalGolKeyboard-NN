@@ -475,7 +475,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       title: 'Sel paste — সিলেক্ট করা আইটেম একসাথে পেস্ট',
       active: inMultiSelectMode,
       activeClass:
-        'bg-emerald-500/30 border-emerald-400 text-emerald-50 shadow-[0_0_10px_rgba(16,185,129,0.45)]',
+        'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_8px_rgba(16,185,129,0.5)]',
       badge: inMultiSelectMode ? selectedInOrder.length : undefined,
       icon: <ClipSelPasteIcon className="w-[22px] h-[22px]" />,
       onClick: handleSelPaste,
@@ -497,7 +497,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       title: 'Delete item after paste — পেস্টের পর আইটেম ডিলিট',
       active: flags.deleteAfterPaste,
       activeClass:
-        'bg-rose-500/35 border-rose-400 text-rose-50 shadow-[0_0_10px_rgba(244,63,94,0.45)]',
+        'bg-rose-600 border-rose-400 text-white shadow-[0_0_8px_rgba(244,63,94,0.5)]',
       icon: <ClipDeleteAfterPasteIcon className="w-[22px] h-[22px]" />,
       onClick: () => toggleFlag('deleteAfterPaste'),
       testId: 'clip-btn-delete-after',
@@ -509,7 +509,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       title: 'Insert enter after paste — পেস্টের পর Enter',
       active: flags.enterAfterPaste,
       activeClass:
-        'bg-amber-500/35 border-amber-400 text-amber-50 shadow-[0_0_10px_rgba(245,158,11,0.45)]',
+        'bg-amber-600 border-amber-400 text-white shadow-[0_0_8px_rgba(245,158,11,0.5)]',
       icon: <ClipEnterAfterPasteIcon className="w-[22px] h-[22px]" />,
       onClick: () => toggleFlag('enterAfterPaste'),
       testId: 'clip-btn-enter-after',
@@ -521,7 +521,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       title: 'Insert space after paste — পেস্টের পর Space',
       active: flags.spaceAfterPaste,
       activeClass:
-        'bg-sky-500/35 border-sky-400 text-sky-50 shadow-[0_0_10px_rgba(14,165,233,0.45)]',
+        'bg-sky-600 border-sky-400 text-white shadow-[0_0_8px_rgba(14,165,233,0.5)]',
       icon: <ClipSpaceAfterPasteIcon className="w-[22px] h-[22px]" />,
       onClick: () => toggleFlag('spaceAfterPaste'),
       testId: 'clip-btn-space-after',
@@ -569,7 +569,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       title: `Import — ${CLIPBOARD_BACKUP_DISPLAY_PATH}`,
       active: importSheetOpen,
       activeClass:
-        'bg-indigo-500/35 border-indigo-400 text-indigo-50 shadow-[0_0_10px_rgba(99,102,241,0.45)]',
+        'bg-indigo-600 border-indigo-400 text-white shadow-[0_0_8px_rgba(99,102,241,0.5)]',
       icon: <ClipImportIcon className="w-[22px] h-[22px]" />,
       onClick: handleOpenImport,
       testId: 'clip-btn-import',
@@ -840,7 +840,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
         <div className="w-[68px] shrink-0 min-h-0 flex flex-col gap-1.5">
           <div
             data-testid="clip-action-rail"
-            className="flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y flex flex-col gap-1 p-1 rounded-xl border border-white/15 bg-black/25"
+            className="flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-y-contain touch-pan-y flex flex-col gap-1 p-1 rounded-xl border border-slate-200 bg-white shadow-sm"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             {railButtons.map((btn) => {
@@ -857,8 +857,8 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                     isIconStyle ? 'h-[30px] px-1' : 'min-h-[28px] px-1 py-0.5'
                   } ${
                     active
-                      ? btn.activeClass || 'border-emerald-400 bg-emerald-500/30 text-white'
-                      : 'border-white/10 bg-white/10 hover:bg-white/20 text-white'
+                      ? btn.activeClass || 'border-emerald-400 bg-emerald-600 text-white'
+                      : 'border-black bg-black hover:bg-neutral-900 text-white shadow-xs'
                   }`}
                 >
                   {isIconStyle ? (
@@ -903,7 +903,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                 onShowToast(next === 'icon' ? 'Icon style চালু হয়েছে' : 'Text style চালু হয়েছে');
               }}
               title="Switch between Icon style and Text style"
-              className="mt-0.5 shrink-0 w-full flex flex-col items-center justify-center gap-0.5 rounded-lg border border-white/20 bg-slate-900/75 px-1 py-1.5 active:scale-95 transition-all"
+              className="mt-0.5 shrink-0 w-full flex flex-col items-center justify-center gap-0.5 rounded-lg border border-black bg-black px-1 py-1.5 active:scale-95 transition-all shadow-xs"
             >
               <div className="flex items-center justify-between w-full px-0.5 text-[7.5px] font-extrabold uppercase tracking-tight">
                 <span className={displayMode === 'icon' ? 'text-cyan-300' : 'text-white/40'}>
