@@ -284,3 +284,117 @@ export function saveClipboardPasteFlags(flags: ClipboardPasteFlags): void {
     // ignore storage errors
   }
 }
+
+export interface ClipboardItemColorPalette {
+  id: string;
+  background: string;
+  borderColor: string;
+  textColor: string;
+  badgeBg: string;
+  badgeText: string;
+}
+
+export const CLIPBOARD_ITEM_PALETTES: ClipboardItemColorPalette[] = [
+  {
+    id: 'sky',
+    background: 'linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%)',
+    borderColor: '#38bdf8',
+    textColor: '#0c4a6e',
+    badgeBg: '#0284c7',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'rose',
+    background: 'linear-gradient(135deg, #ffe4e6 0%, #fecdd3 100%)',
+    borderColor: '#fb7185',
+    textColor: '#881337',
+    badgeBg: '#e11d48',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'amber',
+    background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+    borderColor: '#f59e0b',
+    textColor: '#78350f',
+    badgeBg: '#d97706',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'mint',
+    background: 'linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%)',
+    borderColor: '#34d399',
+    textColor: '#064e3b',
+    badgeBg: '#059669',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'lavender',
+    background: 'linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%)',
+    borderColor: '#a78bfa',
+    textColor: '#4c1d95',
+    badgeBg: '#7c3aed',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'peach',
+    background: 'linear-gradient(135deg, #ffedd5 0%, #fed7aa 100%)',
+    borderColor: '#fb923c',
+    textColor: '#7c2d12',
+    badgeBg: '#ea580c',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'cyan',
+    background: 'linear-gradient(135deg, #cffafe 0%, #a5f3fc 100%)',
+    borderColor: '#22d3ee',
+    textColor: '#164e63',
+    badgeBg: '#0891b2',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'fuchsia',
+    background: 'linear-gradient(135deg, #fae8ff 0%, #f5d0fe 100%)',
+    borderColor: '#e879f9',
+    textColor: '#701a75',
+    badgeBg: '#c026d3',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'lime',
+    background: 'linear-gradient(135deg, #ecfccb 0%, #d9f99d 100%)',
+    borderColor: '#84cc16',
+    textColor: '#365314',
+    badgeBg: '#65a30d',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'indigo',
+    background: 'linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%)',
+    borderColor: '#818cf8',
+    textColor: '#312e81',
+    badgeBg: '#4f46e5',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'teal',
+    background: 'linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%)',
+    borderColor: '#2dd4bf',
+    textColor: '#134e4a',
+    badgeBg: '#0d9488',
+    badgeText: '#ffffff',
+  },
+  {
+    id: 'pink',
+    background: 'linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%)',
+    borderColor: '#f472b6',
+    textColor: '#831843',
+    badgeBg: '#db2777',
+    badgeText: '#ffffff',
+  },
+];
+
+export function getClipboardItemColorPalette(index: number): ClipboardItemColorPalette {
+  const safeIndex = Number.isFinite(index) ? Math.abs(Math.floor(index)) : 0;
+  return CLIPBOARD_ITEM_PALETTES[safeIndex % CLIPBOARD_ITEM_PALETTES.length];
+}
+

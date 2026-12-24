@@ -22,6 +22,7 @@ import {
   buildClipboardBackupFileName,
   buildClipboardBackupPayload,
   formatClipboardPastePayload,
+  getClipboardItemColorPalette,
   getNumpadGrid,
   getSelectedItemsInOrder,
   loadClipboardLayoutLocked,
@@ -778,12 +779,14 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                 ) : (
                   items.map((clip, idx) => {
                     const isSelected = selectedItems.includes(clip);
+                    const palette = getClipboardItemColorPalette(idx);
                     return (
                       <button
                         key={`${idx}-${clip.slice(0, 24)}`}
                         type="button"
                         data-testid={`clip-item-${idx}`}
                         data-selected={isSelected ? 'true' : 'false'}
+                        data-color-id={palette.id}
                         onPointerDown={(e) => handleItemPointerDown(e, clip)}
                         onPointerMove={handleItemPointerMove}
                         onPointerUp={() => handleItemPointerUp(clip)}
@@ -793,26 +796,35 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                         style={
                           isSelected
                             ? {
-                                backgroundColor: 'rgba(16, 185, 129, 0.24)',
-                                borderColor: '#34d399',
+                                background: 'linear-gradient(135deg, #059669 0%, #0d9488 100%)',
+                                borderColor: '#a7f3d0',
+                                borderWidth: '2px',
+                                borderStyle: 'solid',
+                                color: '#ffffff',
+                                boxShadow: '0 0 12px rgba(16, 185, 129, 0.5)',
+                              }
+                            : {
+                                background: palette.background,
+                                borderColor: palette.borderColor,
                                 borderWidth: '1.5px',
                                 borderStyle: 'solid',
-                                color: '#ecfdf5',
+                                color: palette.textColor,
+                                boxShadow: '0 1px 3px rgba(15, 23, 42, 0.14)',
                               }
-                            : keyBgStyle
                         }
-                        className="w-full text-left px-2.5 py-2 rounded-xl flex items-start gap-2 hover:brightness-105 active:scale-[0.99] transition-all shadow-xs"
+                        className="w-full text-left px-2.5 py-2 rounded-xl flex items-start gap-2 hover:brightness-105 active:scale-[0.99] transition-all"
                       >
                         <span
-                          className={`mt-0.5 w-4 h-4 rounded-full shrink-0 flex items-center justify-center text-[9px] font-bold transition-colors ${
+                          style={
                             isSelected
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-black/15 opacity-70'
-                          }`}
+                              ? { backgroundColor: '#ffffff', color: '#059669' }
+                              : { backgroundColor: palette.badgeBg, color: palette.badgeText }
+                          }
+                          className="mt-0.5 w-4 h-4 rounded-full shrink-0 flex items-center justify-center text-[9px] font-extrabold shadow-xs transition-colors"
                         >
-                          {isSelected ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : idx + 1}
+                          {isSelected ? <Check className="w-2.5 h-2.5 stroke-[3.2]" /> : idx + 1}
                         </span>
-                        <span className="flex-1 min-w-0 text-[12px] leading-snug break-words line-clamp-2 font-medium">
+                        <span className="flex-1 min-w-0 text-[12px] leading-snug break-words line-clamp-2 font-semibold">
                           {clip}
                         </span>
                       </button>

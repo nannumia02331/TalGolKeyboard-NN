@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   CLIPBOARD_BACKUP_DISPLAY_PATH,
   CLIPBOARD_BACKUP_FOLDER,
+  CLIPBOARD_ITEM_PALETTES,
   buildClipboardBackupFileName,
   buildClipboardBackupPayload,
   formatClipboardPastePayload,
   formatSingleClipboardItem,
+  getClipboardItemColorPalette,
   getNumpadGrid,
   getSelectedItemsInOrder,
   mergeImportedClipboardItems,
@@ -131,5 +133,17 @@ describe('clipboardPanelLogic', () => {
       'Old2',
       'Old1',
     ]);
+  });
+
+  it('assigns distinct vibrant colors to consecutive clipboard items', () => {
+    const ids = CLIPBOARD_ITEM_PALETTES.map((_, idx) => getClipboardItemColorPalette(idx).id);
+    const backgrounds = CLIPBOARD_ITEM_PALETTES.map(
+      (_, idx) => getClipboardItemColorPalette(idx).background
+    );
+    assert.equal(new Set(ids).size, CLIPBOARD_ITEM_PALETTES.length);
+    assert.equal(new Set(backgrounds).size, CLIPBOARD_ITEM_PALETTES.length);
+    assert.ok(CLIPBOARD_ITEM_PALETTES.length >= 10);
+    assert.equal(getClipboardItemColorPalette(CLIPBOARD_ITEM_PALETTES.length).id, ids[0]);
+    assert.notEqual(getClipboardItemColorPalette(0).id, getClipboardItemColorPalette(1).id);
   });
 });
