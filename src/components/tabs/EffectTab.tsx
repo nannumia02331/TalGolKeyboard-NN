@@ -31,6 +31,7 @@ import {
   EffectSettings,
   KeyboardTopShape,
   KeyImageScaleType,
+  PerLayoutEffectConfig,
   PopupAnimationType,
   PopupMotionPreset,
   PopupPositionType,
@@ -56,11 +57,15 @@ import {
   CustomizationLayoutScope,
   resolveEffectiveKeyPressEffect,
   resolveKeyPressAnimation,
+  resolveLayoutEffectSettings,
   resolveLayoutEffectTiming,
+  updateScopedEffectSettings,
   updateScopedPressAnimation,
   updateScopedPressEffect,
   updateScopedPressEffectConfig,
 } from '../../utils/customizationScopes';
+import { resolveLayoutTypeOption } from '../../utils/layoutStudioLogic';
+import { SelectSingleLayoutModal } from '../ui/SelectLayoutsToSwitchModal';
 import {
   KeyPressEffectThumbnail,
   TOOLBAR_OUTLINE_PRESETS,
@@ -158,13 +163,35 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
   onUpdateState,
 }) => {
   const { effect, settings } = state;
+  const fallbackLayoutId =
+    activePreviewLayoutId ||
+    state.settings.defaultLayouts.main ||
+    state.layouts[0]?.id ||
+    '';
+
+  const [effectScope, setEffectScope] = useState<CustomizationLayoutScope>('all');
+  const [scopedLayoutId, setScopedLayoutId] = useState<string>(fallbackLayoutId);
+  const [showScopeLayoutModal, setShowScopeLayoutModal] = useState(false);
+  const [showAnimLayoutModal, setShowAnimLayoutModal] = useState(false);
+  const [showFxLayoutModal, setShowFxLayoutModal] = useState(false);
+
+  const scopedLayout =
+    state.layouts.find((l) => l.id === scopedLayoutId) ??
+    state.layouts.find((l) => l.id === activePreviewLayoutId) ??
+    state.layouts[0];
+  const activeScopedLayoutId = scopedLayout?.id ?? fallbackLayoutId;
+  const effectiveEffect =
+    effectScope === 'single' && scopedLayout
+      ? resolveLayoutEffectSettings(effect, scopedLayout.id)
+      : effect;
+
   const sugCfg: SuggestionBarConfig = {
     ...DEFAULT_SUGGESTION_BAR_CONFIG,
-    ...(effect.suggestionBarConfig ?? {}),
+    ...(effectiveEffect.suggestionBarConfig ?? {}),
   };
   const outlineCfg: ToolbarOutlineConfig = {
     ...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
-    ...(effect.toolbarOutline ?? {}),
+    ...(effectiveEffect.toolbarOutline ?? {}),
   };
   const currentOutlinePreset =
     TOOLBAR_OUTLINE_PRESETS.find((p) => p.id === outlineCfg.style) ??
@@ -176,16 +203,10 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
     ? outlineCfg.secondaryColor
     : currentOutlinePreset.defaultSecondary;
 
-  const topShape: KeyboardTopShape = effect.keyboardTopShape ?? 'rounded';
-  const pressEffectsOn = effect.pressEffectEnabled !== false;
+  const topShape: KeyboardTopShape = effectiveEffect.keyboardTopShape ?? 'rounded';
+  const pressEffectsOn = effectiveEffect.pressEffectEnabled !== false;
   const activeTheme =
     state.themes.find((t) => t.id === state.activeThemeId) ?? state.themes[0];
-
-  const fallbackLayoutId =
-    activePreviewLayoutId ||
-    state.settings.defaultLayouts.main ||
-    state.layouts[0]?.id ||
-    '';
 
   // Scope states for Key Press Animations
   const [animLayoutScope, setAnimLayoutScope] = useState<CustomizationLayoutScope>('all');
@@ -236,46 +257,42 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const updateEffect = (patch: Partial<EffectSettings>) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      effect: { ...prev.effect, ...patch },
-    }));
-  };
-
-  const updateSettings = (patch: Partial<TalGolState['settings']>) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+  const updateEffect = (patch: Partial<PerLayoutEffectConfig>) => {
+    onUpdateState((prev) =>
+      updateScopedEffectSettings(prev, effectScope, activeScopedLayoutId, patch)
+    );
   };
 
   const updateToolbarOutline = (patch: Partial<ToolbarOutlineConfig>) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      effect: {
-        ...prev.effect,
+    onUpdateState((prev) => {
+      const baseEff =
+        effectScope === 'single'
+          ? resolveLayoutEffectSettings(prev.effect, activeScopedLayoutId)
+          : prev.effect;
+      return updateScopedEffectSettings(prev, effectScope, activeScopedLayoutId, {
         toolbarOutline: {
           ...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
-          ...(prev.effect.toolbarOutline ?? {}),
+          ...(baseEff.toolbarOutline ?? {}),
           ...patch,
         },
-      },
-    }));
+      });
+    });
   };
 
   const updateSuggestionCfg = (patch: Partial<SuggestionBarConfig>) => {
-    onUpdateState((prev) => ({
-      ...prev,
-      effect: {
-        ...prev.effect,
+    onUpdateState((prev) => {
+      const baseEff =
+        effectScope === 'single'
+          ? resolveLayoutEffectSettings(prev.effect, activeScopedLayoutId)
+          : prev.effect;
+      return updateScopedEffectSettings(prev, effectScope, activeScopedLayoutId, {
         suggestionBarConfig: {
           ...DEFAULT_SUGGESTION_BAR_CONFIG,
-          ...(prev.effect.suggestionBarConfig ?? {}),
+          ...(baseEff.suggestionBarConfig ?? {}),
           ...patch,
         },
-      },
-    }));
+      });
+    });
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -292,26 +309,130 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
     e.target.value = '';
   };
 
+  const popupEnabledForScope =
+    effectScope === 'single'
+      ? effectiveEffect.popupEnabled ?? settings.keyPopupPreview
+      : settings.keyPopupPreview;
+
   const effectivePopupShape = resolveEffectivePopupShape(
-    effect.popupShapeStyle,
+    effectiveEffect.popupShapeStyle,
     activeTheme.keyShape,
-    effect.popupEffect
+    effectiveEffect.popupEffect
   );
 
   const popupPresentation = getPopupPresentationConfig(
     effectivePopupShape,
-    effect.popupColor || '#0F172A',
-    effect.popupScale || 1.15,
+    effectiveEffect.popupColor || '#0F172A',
+    effectiveEffect.popupScale || 1.15,
     activeTheme.accentColor || '#38BDF8',
-    Boolean(effect.popupImageUrl),
-    effect.popupPosition || 'above',
-    effect.popupOffsetY ?? 0
+    Boolean(effectiveEffect.popupImageUrl),
+    effectiveEffect.popupPosition || 'above',
+    effectiveEffect.popupOffsetY ?? 0
   );
 
-  const popupAnimClass = getPopupAnimationClass(effect.popupAnimation);
+  const popupAnimClass = getPopupAnimationClass(effectiveEffect.popupAnimation);
 
   return (
     <div className="space-y-4 pb-12">
+      {/* Layout Scope Selector ("Apply Effects To:") matching Size & Sound tab */}
+      <div
+        data-testid="effect-layout-scope-bar"
+        className="bg-white border border-sky-200 rounded-2xl p-4 shadow-xs space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-slate-900">Apply Effects To:</span>
+            <span className="px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-800">
+              {effectScope === 'all'
+                ? `All Layouts (${state.layouts.length})`
+                : `Single Layout: ${scopedLayout?.name ?? ''}`}
+            </span>
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setEffectScope('all');
+                setAnimLayoutScope('all');
+                setFxLayoutScope('all');
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                effectScope === 'all'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              All Layouts
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScopedLayoutId(activeScopedLayoutId);
+                setEffectScope('single');
+                setAnimLayoutId(activeScopedLayoutId);
+                setAnimLayoutScope('single');
+                setFxLayoutId(activeScopedLayoutId);
+                setFxLayoutScope('single');
+                onSelectPreviewLayout?.(activeScopedLayoutId);
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                effectScope === 'single'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              Single Layout
+            </button>
+          </div>
+        </div>
+
+        {effectScope === 'single' && scopedLayout && (() => {
+          const layTypeOpt = resolveLayoutTypeOption(scopedLayout);
+          return (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <span className="text-xs font-semibold text-slate-700 shrink-0">
+                Select Layout:
+              </span>
+              <button
+                type="button"
+                data-testid="effect-single-layout-btn"
+                onClick={() => setShowScopeLayoutModal(true)}
+                className="group flex-1 min-w-[200px] min-h-[34px] px-2.5 py-1.5 rounded-xl border-2 border-sky-300 bg-white hover:bg-sky-50/70 active:scale-[0.995] transition-colors inline-flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 shrink-0 shadow-xs" />
+                  <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                    {scopedLayout.name}
+                  </span>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${layTypeOpt.badgeClass}`}>
+                    {layTypeOpt.label}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-200 tabular-nums">
+                    {state.layouts.length}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-sky-600 group-hover:translate-y-0.5 transition-transform" />
+                </span>
+              </button>
+              <SelectSingleLayoutModal
+                open={showScopeLayoutModal}
+                layouts={state.layouts}
+                selectedId={scopedLayout.id}
+                title="Select Layout"
+                testId="effect-select-layout-modal"
+                onClose={() => setShowScopeLayoutModal(false)}
+                onSelect={(id) => {
+                  setScopedLayoutId(id);
+                  setAnimLayoutId(id);
+                  setFxLayoutId(id);
+                  onSelectPreviewLayout?.(id);
+                }}
+              />
+            </div>
+          );
+        })()}
+      </div>
       {/* Horizontal Scrollable Effect Quick-Jump Bar */}
       <div
         data-testid="effect-horizontal-nav"
@@ -411,12 +532,12 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               </h2>
               <span
                 className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                  effect.spacebarMelody?.enabled
+                  effectiveEffect.spacebarMelody?.enabled
                     ? 'bg-emerald-100 text-emerald-800'
                     : 'bg-violet-100 text-violet-800'
                 }`}
               >
-                {effect.spacebarMelody?.enabled ? 'ON' : 'OFF'}
+                {effectiveEffect.spacebarMelody?.enabled ? 'ON' : 'OFF'}
               </span>
             </div>
           </div>
@@ -429,7 +550,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
         {openSections.spacebar_melody && (
           <div className="p-4 sm:p-6 border-t border-violet-100 bg-white/75">
             <SpacebarMelodySection
-              config={effect.spacebarMelody}
+              config={effectiveEffect.spacebarMelody}
               onUpdateConfig={(next) => updateEffect({ spacebarMelody: next })}
             />
           </div>
@@ -456,12 +577,12 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               </h2>
               <span
                 className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                  effect.keyHopTrail?.enabled
+                  effectiveEffect.keyHopTrail?.enabled
                     ? 'bg-emerald-100 text-emerald-800'
                     : 'bg-slate-100 text-slate-700'
                 }`}
               >
-                {effect.keyHopTrail?.enabled ? 'ON' : 'OFF'}
+                {effectiveEffect.keyHopTrail?.enabled ? 'ON' : 'OFF'}
               </span>
             </div>
           </div>
@@ -474,7 +595,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
         {openSections.key_hop_trail && (
           <div className="p-4 sm:p-6 border-t border-emerald-100 bg-white/75">
             <KeyHopTrailSection
-              config={effect.keyHopTrail}
+              config={effectiveEffect.keyHopTrail}
               onUpdateConfig={(next) => updateEffect({ keyHopTrail: next })}
             />
           </div>
@@ -501,12 +622,12 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               </h2>
               <span
                 className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                  effect.spacebarAquarium?.enabled
+                  effectiveEffect.spacebarAquarium?.enabled
                     ? 'bg-cyan-100 text-cyan-800'
                     : 'bg-slate-100 text-slate-700'
                 }`}
               >
-                {effect.spacebarAquarium?.enabled ? 'ON' : 'OFF'}
+                {effectiveEffect.spacebarAquarium?.enabled ? 'ON' : 'OFF'}
               </span>
             </div>
           </div>
@@ -519,7 +640,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
         {openSections.spacebar_aquarium && (
           <div className="p-4 sm:p-6 border-t border-cyan-100 bg-white/75">
             <SpacebarAquariumSection
-              config={effect.spacebarAquarium}
+              config={effectiveEffect.spacebarAquarium}
               onUpdateConfig={(next) => updateEffect({ spacebarAquarium: next })}
             />
           </div>
@@ -546,12 +667,12 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               </h2>
               <span
                 className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
-                  effect.keyboardSceneEffects?.rules?.length
+                  effectiveEffect.keyboardSceneEffects?.rules?.length
                     ? 'bg-indigo-100 text-indigo-800'
                     : 'bg-slate-100 text-slate-700'
                 }`}
               >
-                {effect.keyboardSceneEffects?.rules?.length ?? 0} Rules
+                {effectiveEffect.keyboardSceneEffects?.rules?.length ?? 0} Rules
               </span>
             </div>
           </div>
@@ -566,7 +687,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
             <KeyboardSceneEffectsSection
               layouts={state.layouts}
               activePreviewLayoutId={activePreviewLayoutId}
-              config={effect.keyboardSceneEffects}
+              config={effectiveEffect.keyboardSceneEffects}
               onSelectPreviewLayout={onSelectPreviewLayout}
               onUpdateConfig={(next) => updateEffect({ keyboardSceneEffects: next })}
             />
@@ -590,7 +711,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 Key Press Animations
               </h2>
               <span className="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-800 text-[10px] font-bold">
-                {effect.pressAnimation ?? 'bounce'}
+                {effectiveEffect.pressAnimation ?? 'bounce'}
               </span>
             </div>
           </div>
@@ -657,23 +778,39 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                         Single
                       </button>
                     </div>
-                    {animLayoutScope === 'single' && (
-                      <select
-                        value={effectiveAnimLayoutId}
-                        onChange={(e) => {
-                          setAnimLayoutId(e.target.value);
-                          onSelectPreviewLayout?.(e.target.value);
-                        }}
-                        aria-label="Key press animation layout"
-                        className="w-full rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
-                      >
-                        {state.layouts.map((lay) => (
-                          <option key={lay.id} value={lay.id}>
-                            {lay.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    {animLayoutScope === 'single' && animTargetLayout && (() => {
+                      const layTypeOpt = resolveLayoutTypeOption(animTargetLayout);
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setShowAnimLayoutModal(true)}
+                            aria-label="Key press animation layout"
+                            className="w-full min-h-[30px] px-2.5 py-1 rounded-lg border border-sky-300 bg-white hover:bg-sky-50/70 inline-flex items-center justify-between gap-2 text-xs font-bold text-slate-800"
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{animTargetLayout.name}</span>
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${layTypeOpt.badgeClass}`}>
+                                {layTypeOpt.label}
+                              </span>
+                            </span>
+                            <ChevronDown className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                          </button>
+                          <SelectSingleLayoutModal
+                            open={showAnimLayoutModal}
+                            layouts={state.layouts}
+                            selectedId={effectiveAnimLayoutId}
+                            title="Key Press Animation Layout"
+                            testId="anim-select-layout-modal"
+                            onClose={() => setShowAnimLayoutModal(false)}
+                            onSelect={(id) => {
+                              setAnimLayoutId(id);
+                              onSelectPreviewLayout?.(id);
+                            }}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Key Scope */}
@@ -923,23 +1060,39 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                         Single
                       </button>
                     </div>
-                    {fxLayoutScope === 'single' && (
-                      <select
-                        value={effectiveFxLayoutId}
-                        onChange={(e) => {
-                          setFxLayoutId(e.target.value);
-                          onSelectPreviewLayout?.(e.target.value);
-                        }}
-                        aria-label="Key press effect layout"
-                        className="w-full rounded-lg border border-cyan-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-cyan-500"
-                      >
-                        {state.layouts.map((lay) => (
-                          <option key={lay.id} value={lay.id}>
-                            {lay.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    {fxLayoutScope === 'single' && fxTargetLayout && (() => {
+                      const layTypeOpt = resolveLayoutTypeOption(fxTargetLayout);
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setShowFxLayoutModal(true)}
+                            aria-label="Key press effect layout"
+                            className="w-full min-h-[30px] px-2.5 py-1 rounded-lg border border-cyan-300 bg-white hover:bg-cyan-50/70 inline-flex items-center justify-between gap-2 text-xs font-bold text-slate-800"
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{fxTargetLayout.name}</span>
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${layTypeOpt.badgeClass}`}>
+                                {layTypeOpt.label}
+                              </span>
+                            </span>
+                            <ChevronDown className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                          </button>
+                          <SelectSingleLayoutModal
+                            open={showFxLayoutModal}
+                            layouts={state.layouts}
+                            selectedId={effectiveFxLayoutId}
+                            title="Key Press Effect Layout"
+                            testId="fx-select-layout-modal"
+                            onClose={() => setShowFxLayoutModal(false)}
+                            onSelect={(id) => {
+                              setFxLayoutId(id);
+                              onSelectPreviewLayout?.(id);
+                            }}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="space-y-1.5">
@@ -1331,14 +1484,14 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>টুলবার ও কী ফাঁক</span>
-                  <span className="font-mono-tabular text-indigo-700">{effect.topShapeGapPx ?? 8}px</span>
+                  <span className="font-mono-tabular text-indigo-700">{effectiveEffect.topShapeGapPx ?? 8}px</span>
                 </div>
                 <input
                   type="range"
                   min={2}
                   max={20}
                   step={1}
-                  value={effect.topShapeGapPx ?? 8}
+                  value={effectiveEffect.topShapeGapPx ?? 8}
                   onChange={(e) => updateEffect({ topShapeGapPx: Number(e.target.value) })}
                   className="w-full accent-indigo-600"
                 />
@@ -1347,14 +1500,14 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>পাশের ইনসেট</span>
-                  <span className="font-mono-tabular text-indigo-700">{effect.topShapeSideInsetPx ?? 8}px</span>
+                  <span className="font-mono-tabular text-indigo-700">{effectiveEffect.topShapeSideInsetPx ?? 8}px</span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={40}
                   step={1}
-                  value={effect.topShapeSideInsetPx ?? 8}
+                  value={effectiveEffect.topShapeSideInsetPx ?? 8}
                   onChange={(e) => updateEffect({ topShapeSideInsetPx: Number(e.target.value) })}
                   className="w-full accent-indigo-600"
                 />
@@ -1363,14 +1516,14 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>টুলবার কর্নার রেডিয়াস</span>
-                  <span className="font-mono-tabular text-indigo-700">{effect.topShapeRadiusPx ?? 22}px</span>
+                  <span className="font-mono-tabular text-indigo-700">{effectiveEffect.topShapeRadiusPx ?? 22}px</span>
                 </div>
                 <input
                   type="range"
                   min={6}
                   max={30}
                   step={1}
-                  value={effect.topShapeRadiusPx ?? 22}
+                  value={effectiveEffect.topShapeRadiusPx ?? 22}
                   onChange={(e) => updateEffect({ topShapeRadiusPx: Number(e.target.value) })}
                   className="w-full accent-indigo-600"
                 />
@@ -1379,14 +1532,14 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>কী কার্ড কর্নার রেডিয়াস</span>
-                  <span className="font-mono-tabular text-indigo-700">{effect.topShapeMatrixRadiusPx ?? 18}px</span>
+                  <span className="font-mono-tabular text-indigo-700">{effectiveEffect.topShapeMatrixRadiusPx ?? 18}px</span>
                 </div>
                 <input
                   type="range"
                   min={4}
                   max={28}
                   step={1}
-                  value={effect.topShapeMatrixRadiusPx ?? 18}
+                  value={effectiveEffect.topShapeMatrixRadiusPx ?? 18}
                   onChange={(e) => updateEffect({ topShapeMatrixRadiusPx: Number(e.target.value) })}
                   className="w-full accent-indigo-600"
                 />
@@ -1888,7 +2041,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 3D Keycap &amp; Perspective Effects
               </h2>
               <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-bold">
-                {effect.effect3d ?? 'tactile_keycap'}
+                {effectiveEffect.effect3d ?? 'tactile_keycap'}
               </span>
             </div>
           </div>
@@ -1917,7 +2070,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   { id: 'arcade_plunger_3d', title: '3D Arcade Plunger', desc: 'Extra-tall chunky push cap' },
                 ] as Array<{ id: Effect3DType; title: string; desc: string }>
               ).map((item) => {
-                const active = (effect.effect3d ?? 'tactile_keycap') === item.id;
+                const active = (effectiveEffect.effect3d ?? 'tactile_keycap') === item.id;
                 return (
                   <button
                     key={item.id}
@@ -1939,13 +2092,13 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>3D Keycap Depth</span>
-                  <span className="font-mono-tabular text-amber-700">{effect.depth3dPx ?? 4} px</span>
+                  <span className="font-mono-tabular text-amber-700">{effectiveEffect.depth3dPx ?? 4} px</span>
                 </div>
                 <input
                   type="range"
                   min={1}
                   max={12}
-                  value={effect.depth3dPx ?? 4}
+                  value={effectiveEffect.depth3dPx ?? 4}
                   onChange={(e) => updateEffect({ depth3dPx: Number(e.target.value) })}
                   className="w-full accent-amber-600"
                 />
@@ -1954,14 +2107,14 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               <label className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>3D Perspective Distance</span>
-                  <span className="font-mono-tabular text-amber-700">{effect.perspective3dPx ?? 750} px</span>
+                  <span className="font-mono-tabular text-amber-700">{effectiveEffect.perspective3dPx ?? 750} px</span>
                 </div>
                 <input
                   type="range"
                   min={350}
                   max={1400}
                   step={50}
-                  value={effect.perspective3dPx ?? 750}
+                  value={effectiveEffect.perspective3dPx ?? 750}
                   onChange={(e) => updateEffect({ perspective3dPx: Number(e.target.value) })}
                   className="w-full accent-amber-600"
                 />
@@ -2019,15 +2172,30 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={settings.keyPopupPreview}
-                    onClick={() => updateSettings({ keyPopupPreview: !settings.keyPopupPreview })}
+                    aria-checked={popupEnabledForScope}
+                    onClick={() => {
+                      if (effectScope === 'single') {
+                        updateEffect({ popupEnabled: !popupEnabledForScope });
+                      } else {
+                        const nextVal = !settings.keyPopupPreview;
+                        onUpdateState((prev) => {
+                          const nextState = updateScopedEffectSettings(
+                            { ...prev, settings: { ...prev.settings, keyPopupPreview: nextVal } },
+                            'all',
+                            activeScopedLayoutId,
+                            { popupEnabled: undefined }
+                          );
+                          return nextState;
+                        });
+                      }
+                    }}
                     className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                      settings.keyPopupPreview ? 'bg-indigo-500' : 'bg-slate-700'
+                      popupEnabledForScope ? 'bg-indigo-500' : 'bg-slate-700'
                     }`}
                   >
                     <span
                       className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        settings.keyPopupPreview ? 'translate-x-6' : 'translate-x-1'
+                        popupEnabledForScope ? 'translate-x-6' : 'translate-x-1'
                       }`}
                     />
                   </button>
@@ -2043,25 +2211,25 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   </div>
 
                   {/* The Live Popping Bubble */}
-                  {settings.keyPopupPreview && testPopupActive && (
+                  {popupEnabledForScope && testPopupActive && (
                     <div
                       className={`absolute z-30 flex items-center justify-center pointer-events-none ${popupPresentation.positionClass} ${popupPresentation.shapeClass} ${popupAnimClass}`}
                       style={popupPresentation.inlineStyle}
                     >
                       {/* Background Image if set */}
-                      {effect.popupImageUrl && (
+                      {effectiveEffect.popupImageUrl && (
                         <div className="absolute inset-0 overflow-hidden rounded-[inherit]">
                           <img
-                            src={effect.popupImageUrl}
+                            src={effectiveEffect.popupImageUrl}
                             alt="Popup BG"
                             className={`w-full h-full pointer-events-none ${
-                              effect.popupImageScale === 'fit_center'
+                              effectiveEffect.popupImageScale === 'fit_center'
                                 ? 'object-contain'
-                                : effect.popupImageScale === 'center_inside'
+                                : effectiveEffect.popupImageScale === 'center_inside'
                                 ? 'object-scale-down'
-                                : effect.popupImageScale === 'center_crop'
+                                : effectiveEffect.popupImageScale === 'center_crop'
                                 ? 'object-cover'
-                                : effect.popupImageScale === 'fit_xy'
+                                : effectiveEffect.popupImageScale === 'fit_xy'
                                 ? 'object-fill'
                                 : 'object-cover'
                             }`}
@@ -2074,9 +2242,9 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                         ক
                       </span>
 
-                      {effect.popupStickerStyle && (
+                      {effectiveEffect.popupStickerStyle && (
                         <span className="absolute -top-1.5 -right-1.5 text-xs drop-shadow">
-                          {STICKER_OPTIONS.find((s) => s.id === effect.popupStickerStyle)?.emoji ?? '✨'}
+                          {STICKER_OPTIONS.find((s) => s.id === effectiveEffect.popupStickerStyle)?.emoji ?? '✨'}
                         </span>
                       )}
                     </div>
@@ -2086,8 +2254,8 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
 
               <div className="text-center text-[11px] text-slate-400">
                 পপ-আপ শেপ: <strong className="text-white">{effectivePopupShape}</strong> | পজিশন:{' '}
-                <strong className="text-white">{effect.popupPosition ?? 'above'}</strong> | অ্যানিমেশন:{' '}
-                <strong className="text-white">{effect.popupAnimation ?? 'spring_pop'}</strong>
+                <strong className="text-white">{effectiveEffect.popupPosition ?? 'above'}</strong> | অ্যানিমেশন:{' '}
+                <strong className="text-white">{effectiveEffect.popupAnimation ?? 'spring_pop'}</strong>
               </div>
             </div>
 
@@ -2100,7 +2268,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {POPUP_POSITION_OPTIONS.map((pos) => {
-                  const active = (effect.popupPosition ?? 'above') === pos.id;
+                  const active = (effectiveEffect.popupPosition ?? 'above') === pos.id;
                   return (
                     <button
                       key={pos.id}
@@ -2129,7 +2297,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                 {POPUP_SHAPE_OPTIONS.map((shape) => {
-                  const active = (effect.popupShapeStyle ?? 'auto') === shape.id;
+                  const active = (effectiveEffect.popupShapeStyle ?? 'auto') === shape.id;
                   return (
                     <button
                       key={shape.id}
@@ -2140,7 +2308,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                           popupEffect:
                             shape.id !== 'auto' && shape.id !== 'normal'
                               ? (shape.id as import('../../types/keyboard').PopupEffectType)
-                              : effect.popupEffect,
+                              : effectiveEffect.popupEffect,
                         })
                       }
                       className={`p-3 rounded-xl border text-left transition-all relative ${
@@ -2170,7 +2338,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   পপ-আপ এন্ট্রান্স অ্যানিমেশন (Entrance Animation)
                 </label>
                 <select
-                  value={effect.popupAnimation ?? 'spring_pop'}
+                  value={effectiveEffect.popupAnimation ?? 'spring_pop'}
                   onChange={(e) =>
                     updateEffect({ popupAnimation: e.target.value as PopupAnimationType })
                   }
@@ -2189,7 +2357,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   পপ-আপ মোশন ইফেক্ট (Motion Preset)
                 </label>
                 <select
-                  value={effect.popupMotionPreset ?? 'scale_up'}
+                  value={effectiveEffect.popupMotionPreset ?? 'scale_up'}
                   onChange={(e) =>
                     updateEffect({ popupMotionPreset: e.target.value as PopupMotionPreset })
                   }
@@ -2210,7 +2378,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>Pop-up Size (পপ-আপ সাইজ)</span>
                   <span className="font-mono-tabular text-indigo-700 font-bold">
-                    {(effect.popupScale ?? 1.15).toFixed(2)}x
+                    {(effectiveEffect.popupScale ?? 1.15).toFixed(2)}x
                   </span>
                 </div>
                 <input
@@ -2218,7 +2386,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   min={0.7}
                   max={2.2}
                   step={0.05}
-                  value={effect.popupScale ?? 1.15}
+                  value={effectiveEffect.popupScale ?? 1.15}
                   onChange={(e) => updateEffect({ popupScale: Number(e.target.value) })}
                   className="w-full accent-indigo-600"
                 />
@@ -2228,7 +2396,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 <div className="flex justify-between text-xs font-semibold text-slate-800">
                   <span>Height Above Key (কী থেকে উচ্চতা)</span>
                   <span className="font-mono-tabular text-rose-700 font-bold">
-                    {effect.popupOffsetY ?? 0} px
+                    {effectiveEffect.popupOffsetY ?? 0} px
                   </span>
                 </div>
                 <input
@@ -2236,7 +2404,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                   min={-12}
                   max={72}
                   step={2}
-                  value={effect.popupOffsetY ?? 0}
+                  value={effectiveEffect.popupOffsetY ?? 0}
                   onChange={(e) => updateEffect({ popupOffsetY: Number(e.target.value) })}
                   className="w-full accent-rose-600"
                 />
@@ -2246,7 +2414,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 <span className="text-xs font-bold text-slate-800">পপ-আপ ব্যাকগ্রাউন্ড কালার</span>
                 <input
                   type="color"
-                  value={effect.popupColor || '#0F172A'}
+                  value={effectiveEffect.popupColor || '#0F172A'}
                   onChange={(e) => updateEffect({ popupColor: e.target.value })}
                   className="w-9 h-7 rounded-lg border border-slate-200 cursor-pointer"
                 />
@@ -2257,15 +2425,15 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                 <button
                   type="button"
                   onClick={() =>
-                    updateEffect({ randomPopupEnabled: !effect.randomPopupEnabled })
+                    updateEffect({ randomPopupEnabled: !effectiveEffect.randomPopupEnabled })
                   }
                   className={`px-2 py-1 rounded-lg text-xs font-bold transition-colors ${
-                    effect.randomPopupEnabled
+                    effectiveEffect.randomPopupEnabled
                       ? 'bg-indigo-600 text-white'
                       : 'bg-slate-200 text-slate-600'
                   }`}
                 >
-                  {effect.randomPopupEnabled ? 'ON' : 'OFF'}
+                  {effectiveEffect.randomPopupEnabled ? 'ON' : 'OFF'}
                 </button>
               </div>
             </div>
@@ -2300,7 +2468,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                     <span>Upload Image</span>
                   </button>
 
-                  {effect.popupImageUrl && (
+                  {effectiveEffect.popupImageUrl && (
                     <button
                       type="button"
                       onClick={() => updateEffect({ popupImageUrl: undefined })}
@@ -2314,11 +2482,11 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
               </div>
 
               {/* Image Preview & Scale Options */}
-              {effect.popupImageUrl && (
+              {effectiveEffect.popupImageUrl && (
                 <div className="flex flex-col sm:flex-row items-center gap-4 bg-white rounded-xl border border-slate-200 p-3.5">
                   <div className="w-20 h-20 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-100 flex items-center justify-center">
                     <img
-                      src={effect.popupImageUrl}
+                      src={effectiveEffect.popupImageUrl}
                       alt="Popup preview"
                       className="w-full h-full object-cover"
                     />
@@ -2330,7 +2498,7 @@ export const EffectTab: React.FC<EffectTabProps> = memo(({
                     </span>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {POPUP_IMAGE_SCALES.map((scale) => {
-                        const active = (effect.popupImageScale ?? 'full_cover') === scale.id;
+                        const active = (effectiveEffect.popupImageScale ?? 'full_cover') === scale.id;
                         return (
                           <button
                             key={scale.id}

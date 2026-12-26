@@ -218,6 +218,10 @@ export function inferFunctionKeyPresetId(key: KeyboardKey | undefined): string {
   if (key.functionKeyId !== undefined) {
     return key.functionKeyId;
   }
+  if (key.tapAction && key.tapAction !== 'None') {
+    const match = STUDIO_FUNCTION_KEYS.find((f) => f.tapAction === key.tapAction);
+    if (match) return match.id;
+  }
   if (key.role === 'enter') return 'enter';
   if (key.role === 'backspace') return 'backspace';
   if (key.role === 'shift') return 'shift';
@@ -225,10 +229,6 @@ export function inferFunctionKeyPresetId(key: KeyboardKey | undefined): string {
   if (key.role === 'symbol') return 'symbol_switch';
   if (key.role === 'numpad') return 'numpad_switch';
   if (key.role === 'lang') return 'lang_globe';
-  if (key.tapAction && key.tapAction !== 'None') {
-    const match = STUDIO_FUNCTION_KEYS.find((f) => f.tapAction === key.tapAction);
-    if (match) return match.id;
-  }
   return '';
 }
 

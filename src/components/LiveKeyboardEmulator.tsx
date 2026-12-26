@@ -236,6 +236,7 @@ import {
   hasLayoutSizeFontOverride,
   resolveEffectiveKeyPressEffect,
   resolveKeyPressAnimation,
+  resolveLayoutEffectSettings,
   resolveLayoutEffectTiming,
   resolveLayoutSizeSettings,
   resolveLayoutSoundSettings,
@@ -457,6 +458,48 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       state.settings.defaultLayouts.main
     )
   );
+
+  useEffect(() => {
+    if (activePreviewLayoutId && state.layouts.some((l) => l.id === activePreviewLayoutId)) {
+      setCurrentLayoutId(activePreviewLayoutId);
+    }
+  }, [activePreviewLayoutId, state.layouts]);
+
+  const activeLayout: KeyboardLayout = useMemo(() => {
+    return (
+      state.layouts.find((l) => l.id === currentLayoutId) ||
+      state.layouts.find((l) => l.id === state.settings.defaultLayouts.main) ||
+      state.layouts[0]
+    );
+  }, [state.layouts, currentLayoutId, state.settings.defaultLayouts.main]);
+
+  useEffect(() => {
+    if (isMainLanguageLayout(activeLayout)) {
+      lastLanguageLayoutIdRef.current = activeLayout.id;
+    }
+  }, [activeLayout]);
+
+  const effectiveSize = useMemo(
+    () => resolveLayoutSizeSettings(state, activeLayout.id),
+    [state, activeLayout.id]
+  );
+  const effectiveSound = useMemo(
+    () => resolveLayoutSoundSettings(state, activeLayout.id),
+    [state, activeLayout.id]
+  );
+  const effectiveEffect = useMemo(
+    () => resolveLayoutEffectSettings(state.effect, activeLayout.id),
+    [state.effect, activeLayout.id]
+  );
+  const effectiveFxTiming = useMemo(
+    () => resolveLayoutEffectTiming(state.effect, activeLayout.id),
+    [state.effect, activeLayout.id]
+  );
+  const hasLayoutFontOverride = useMemo(
+    () => hasLayoutSizeFontOverride(state, activeLayout.id),
+    [state, activeLayout.id]
+  );
+
   const [shiftOnce, setShiftOnce] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [keyboardHidden, setKeyboardHidden] = useState(false);
@@ -765,10 +808,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
   ]);
 
   useEffect(() => {
-    if (!state.effect.spacebarAquarium?.typeKeyPond) {
+    if (!effectiveEffect.spacebarAquarium?.typeKeyPond) {
       setActivePondKeyId(null);
     }
-  }, [state.effect.spacebarAquarium?.typeKeyPond]);
+  }, [effectiveEffect.spacebarAquarium?.typeKeyPond]);
 
   useEffect(() => {
     return () => {
@@ -780,7 +823,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   const triggerKeyboardSceneForKey = useCallback(
     (key: KeyboardKey, layoutId: string) => {
-      const cfg = mergeKeyboardSceneEffectsConfig(state.effect.keyboardSceneEffects);
+      const cfg = mergeKeyboardSceneEffectsConfig(effectiveEffect.keyboardSceneEffects);
       const matched = matchSceneRuleForKeyPress(cfg, layoutId, key);
       if (!matched) return;
       const nonce = ++sceneSeqRef.current;
@@ -793,7 +836,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         setActiveScene((prev) => (prev?.nonce === nonce ? null : prev));
       }, dur + 80);
     },
-    [state.effect.keyboardSceneEffects]
+    [effectiveEffect.keyboardSceneEffects]
   );
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -816,7 +859,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   const pandoraCfg: PandoraAnimatedConfig = {
     ...DEFAULT_PANDORA_ANIMATED_CONFIG,
-    ...(state.effect.pandoraAnimated ?? {}),
+    ...(effectiveEffect.pandoraAnimated ?? {}),
   };
 
   useEffect(() => {
@@ -936,7 +979,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     };
   }, []);
 
-  const sugBarBuddyConfig = state.effect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
+  const sugBarBuddyConfig = effectiveEffect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
 
   // Extra activities interval timer (triggers randomly between typing pauses)
   useEffect(() => {
@@ -1003,43 +1046,6 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     return () => window.clearInterval(timer);
   }, [sugBarBuddyConfig.buddyPosition, sugBarBuddyConfig.buddyPositionChangeSec]);
 
-  useEffect(() => {
-    if (activePreviewLayoutId && state.layouts.some((l) => l.id === activePreviewLayoutId)) {
-      setCurrentLayoutId(activePreviewLayoutId);
-    }
-  }, [activePreviewLayoutId, state.layouts]);
-
-  const activeLayout: KeyboardLayout = useMemo(() => {
-    return (
-      state.layouts.find((l) => l.id === currentLayoutId) ||
-      state.layouts.find((l) => l.id === state.settings.defaultLayouts.main) ||
-      state.layouts[0]
-    );
-  }, [state.layouts, currentLayoutId, state.settings.defaultLayouts.main]);
-
-  useEffect(() => {
-    if (isMainLanguageLayout(activeLayout)) {
-      lastLanguageLayoutIdRef.current = activeLayout.id;
-    }
-  }, [activeLayout]);
-
-  const effectiveSize = useMemo(
-    () => resolveLayoutSizeSettings(state, activeLayout.id),
-    [state, activeLayout.id]
-  );
-  const effectiveSound = useMemo(
-    () => resolveLayoutSoundSettings(state, activeLayout.id),
-    [state, activeLayout.id]
-  );
-  const effectiveFxTiming = useMemo(
-    () => resolveLayoutEffectTiming(state.effect, activeLayout.id),
-    [state.effect, activeLayout.id]
-  );
-  const hasLayoutFontOverride = useMemo(
-    () => hasLayoutSizeFontOverride(state, activeLayout.id),
-    [state, activeLayout.id]
-  );
-
   // Smooth Keyboard Show & Layout Change Transitions + Sounds
   const transitionDurationMs = Math.max(80, Math.min(600, state.settings.transitionDurationMs ?? 260));
   const keyboardShowTransition = state.settings.keyboardShowTransition ?? 'spring_rise';
@@ -1086,12 +1092,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   const triggerSpacebarWordMelody = useCallback(
     (beforeText: string): number => {
-      if (!state.effect.spacebarMelody?.enabled) return 0;
+      if (!effectiveEffect.spacebarMelody?.enabled) return 0;
       const word = extractTrailingTypedWordForMelody(beforeText);
       if (!word) return 0;
       const playedCount = playSpacebarWordMelody(
         word,
-        state.effect.spacebarMelody,
+        effectiveEffect.spacebarMelody,
         effectiveSound,
         false
       );
@@ -1110,7 +1116,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
       return playedCount;
     },
-    [effectiveSound, state.effect.spacebarMelody]
+    [effectiveSound, effectiveEffect.spacebarMelody]
   );
 
   const clearPendingAddWord = useCallback(() => {
@@ -1139,8 +1145,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
   const triggerSpacebarHopEffects = useCallback(
     (beforeText: string) => {
-      const hopCfg = mergeKeyHopTrailConfig(state.effect.keyHopTrail);
-      const pondCfg = mergeSpacebarAquariumConfig(state.effect.spacebarAquarium);
+      const hopCfg = mergeKeyHopTrailConfig(effectiveEffect.keyHopTrail);
+      const pondCfg = mergeSpacebarAquariumConfig(effectiveEffect.spacebarAquarium);
       const shouldHop = hopCfg.enabled;
       const shouldPondJump = pondCfg.enabled && pondCfg.jumpOnSpace;
 
@@ -1226,7 +1232,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
         }, 1050);
       }
     },
-    [activeLayout.rows, state.effect.keyHopTrail, state.effect.spacebarAquarium]
+    [activeLayout.rows, effectiveEffect.keyHopTrail, effectiveEffect.spacebarAquarium]
   );
 
   const triggerShowTransition = useCallback((playAudio: boolean) => {
@@ -2538,9 +2544,27 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       const found =
         (targetId && state.layouts.find((l) => l.id === targetId)) ||
         (category === 'numpadBengali'
-          ? state.layouts.find((l) => l.subCategory === 'numpad_bengali')
+          ? state.layouts.find(
+              (l) =>
+                l.subCategory === 'numpad_bengali' ||
+                l.id === 'layout-imp-1797847157221-slus' ||
+                l.name.toLowerCase().replace(/\s+/g, '') === 'numpad2'
+            )
           : category === 'symbol2'
-          ? state.layouts.find((l) => l.subCategory === 'symbol_2')
+          ? state.layouts.find(
+              (l) =>
+                l.subCategory === 'symbol_2' ||
+                l.id === 'layout-imp-1797847223617-n4mm' ||
+                l.name.toLowerCase().replace(/\s+/g, '') === 'symbol2'
+            )
+          : category === 'numpad'
+          ? state.layouts.find(
+              (l) => l.category === 'numpad' && l.subCategory !== 'numpad_bengali'
+            ) || state.layouts.find((l) => l.category === 'numpad')
+          : category === 'symbol'
+          ? state.layouts.find(
+              (l) => l.category === 'symbol' && l.subCategory !== 'symbol_2'
+            ) || state.layouts.find((l) => l.category === 'symbol')
           : category === 'edit2'
           ? state.layouts.find((l) => l.subCategory === 'edit_2' || l.id === 'layout-edit2-default') ||
             state.layouts.find((l) => l.category === 'edit')
@@ -2645,27 +2669,55 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           setShiftOnce((prev) => !prev);
           break;
         case 'Symbol switch':
-        case 'Open symbol 1':
-          if (activeLayout.category === 'symbol') {
+        case 'Open symbol 1': {
+          const isSymbol1 =
+            activeLayout.category === 'symbol' &&
+            activeLayout.subCategory !== 'symbol_2' &&
+            activeLayout.name.toLowerCase().replace(/\s+/g, '') !== 'symbol2';
+          if (isSymbol1) {
             switchLayoutByCategory('main');
           } else {
             switchLayoutByCategory('symbol');
           }
           break;
-        case 'Open symbol 2':
-          switchLayoutByCategory('symbol2');
+        }
+        case 'Open symbol 2': {
+          const isSymbol2 =
+            activeLayout.subCategory === 'symbol_2' ||
+            (activeLayout.category === 'symbol' &&
+              activeLayout.name.toLowerCase().replace(/\s+/g, '') === 'symbol2');
+          if (isSymbol2) {
+            switchLayoutByCategory('main');
+          } else {
+            switchLayoutByCategory('symbol2');
+          }
           break;
+        }
         case 'numpad toggle':
-        case 'Open numpad':
-          if (activeLayout.category === 'numpad') {
+        case 'Open numpad': {
+          const isNumpad1 =
+            activeLayout.category === 'numpad' &&
+            activeLayout.subCategory !== 'numpad_bengali' &&
+            activeLayout.name.toLowerCase().replace(/\s+/g, '') !== 'numpad2';
+          if (isNumpad1) {
             switchLayoutByCategory('main');
           } else {
             switchLayoutByCategory('numpad');
           }
           break;
-        case 'Open numpad 2':
-          switchLayoutByCategory('numpadBengali');
+        }
+        case 'Open numpad 2': {
+          const isNumpad2 =
+            activeLayout.subCategory === 'numpad_bengali' ||
+            (activeLayout.category === 'numpad' &&
+              activeLayout.name.toLowerCase().replace(/\s+/g, '') === 'numpad2');
+          if (isNumpad2) {
+            switchLayoutByCategory('main');
+          } else {
+            switchLayoutByCategory('numpadBengali');
+          }
           break;
+        }
         case 'Open text editing':
           if (activeLayout.category === 'edit') {
             switchLayoutByCategory('main');
@@ -3482,16 +3534,36 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
 
       if (key.role === 'symbol') {
-        executeAction('Symbol switch');
+        const symAction: LongPressAction =
+          key.tapAction && key.tapAction !== 'None'
+            ? key.tapAction
+            : key.functionKeyId === 'symbol2_toggle'
+            ? 'Open symbol 2'
+            : key.functionKeyId === 'symbol_toggle'
+            ? 'Open symbol 1'
+            : 'Symbol switch';
+        executeAction(symAction);
         return;
       }
 
       if (key.role === 'numpad') {
-        executeAction('numpad toggle');
+        const numAction: LongPressAction =
+          key.tapAction && key.tapAction !== 'None'
+            ? key.tapAction
+            : key.functionKeyId === 'numpad2_toggle'
+            ? 'Open numpad 2'
+            : key.functionKeyId === 'numpad_toggle'
+            ? 'Open numpad'
+            : 'numpad toggle';
+        executeAction(numAction);
         return;
       }
 
       if (key.role === 'lang') {
+        if (key.tapAction && key.tapAction !== 'None' && key.tapAction !== 'Lang globe') {
+          executeAction(key.tapAction);
+          return;
+        }
         if (!isMainLanguageLayout(activeLayout)) {
           switchLayoutByCategory('main');
         } else {
@@ -3838,7 +3910,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     keyIdx = 0
   ) => {
     setPressedKeyId(key.id);
-    if (state.effect.spacebarAquarium?.typeKeyPond) {
+    if (effectiveEffect.spacebarAquarium?.typeKeyPond) {
       setActivePondKeyId(key.id);
     }
     triggerKeyboardSceneForKey(key, activeLayout.id);
@@ -3945,7 +4017,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     if (effectivePressFx !== 'none') {
       const nextBurstNonce = ++burstNonceRef.current;
       setBurstKeyState({ id: key.id, effect: effectivePressFx, nonce: nextBurstNonce });
-      playEffectCueSound(state.effect.effectSoundEnabled, effectiveSound);
+      playEffectCueSound(effectiveEffect.effectSoundEnabled, effectiveSound);
       window.setTimeout(
         () => setBurstKeyState((r) => (r?.nonce === nextBurstNonce ? null : r)),
         Math.max(380, effectiveDurMs + 260)
@@ -3968,10 +4040,11 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
     }
 
-    if (state.settings.keyPopupPreview && state.effect.popupEffect !== 'none' && key.role !== 'space') {
-      const chosenStickerKey: PopupStickerStyle | undefined = state.effect.randomPopupEnabled
+    const isPopupEnabledForLayout = effectiveEffect.popupEnabled ?? state.settings.keyPopupPreview;
+    if (isPopupEnabledForLayout && effectiveEffect.popupEffect !== 'none' && key.role !== 'space') {
+      const chosenStickerKey: PopupStickerStyle | undefined = effectiveEffect.randomPopupEnabled
         ? POPUP_STICKER_KEYS[Math.floor(Math.random() * POPUP_STICKER_KEYS.length)]
-        : state.effect.popupStickerStyle;
+        : effectiveEffect.popupStickerStyle;
       setPopupKey({
         id: key.id,
         label: (shiftOnce || capsLock) && key.shiftOutput ? key.shiftOutput : key.label,
@@ -4627,7 +4700,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
     state.settings.showSuggestionBar,
     state.settings.showNumberRow,
     state.settings.showTextEditingRow,
-    state.effect.suggestionBarConfig,
+    effectiveEffect.suggestionBarConfig,
   ]);
 
   // Clamp floating keyboard inside available bounds when floating mode turns on or window resizes
@@ -4823,7 +4896,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
       }
     }
 
-    if (!state.effect.swipeTrailEnabled || !isPointerDownMatrix || !matrixRef.current) return;
+    if (!effectiveEffect.swipeTrailEnabled || !isPointerDownMatrix || !matrixRef.current) return;
     const rect = matrixRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -5930,10 +6003,10 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
           {changingDockedAboveKbNode}
 
           {(() => {
-            const topShape = state.effect.keyboardTopShape ?? 'rounded';
+            const topShape = effectiveEffect.keyboardTopShape ?? 'rounded';
             const outlineCfg = {
               ...DEFAULT_TOOLBAR_OUTLINE_CONFIG,
-              ...(state.effect.toolbarOutline ?? {}),
+              ...(effectiveEffect.toolbarOutline ?? {}),
             };
             const isDualToolbarTop = topShape === 'dual_toolbar_bar';
             const isSingleDewdropTop = topShape === 'single_dewdrop_bar';
@@ -5942,12 +6015,12 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
               topShape === 'twin_pods' ||
               topShape === 'floating_ribbon' ||
               topShape === 'notch_capsule';
-            const topGapPx = Math.max(2, Math.min(20, state.effect.topShapeGapPx ?? 8));
-            const topSideInsetPx = Math.max(0, Math.min(40, state.effect.topShapeSideInsetPx ?? 8));
-            const topRadiusPx = Math.max(6, Math.min(30, state.effect.topShapeRadiusPx ?? 22));
-            const matrixRadiusPx = Math.max(4, Math.min(28, state.effect.topShapeMatrixRadiusPx ?? 18));
-            const useAccentRim = state.effect.topShapeAccentRim !== false;
-            const useGlassTint = state.effect.topShapeGlassTint !== false;
+            const topGapPx = Math.max(2, Math.min(20, effectiveEffect.topShapeGapPx ?? 8));
+            const topSideInsetPx = Math.max(0, Math.min(40, effectiveEffect.topShapeSideInsetPx ?? 8));
+            const topRadiusPx = Math.max(6, Math.min(30, effectiveEffect.topShapeRadiusPx ?? 22));
+            const matrixRadiusPx = Math.max(4, Math.min(28, effectiveEffect.topShapeMatrixRadiusPx ?? 18));
+            const useAccentRim = effectiveEffect.topShapeAccentRim !== false;
+            const useGlassTint = effectiveEffect.topShapeGlassTint !== false;
             const dockedWidthPct = Math.max(70, Math.min(100, effectiveSize.keyWidthScale ?? 100));
 
             const outerShapeClass = state.settings.floatingMode
@@ -6148,7 +6221,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
             {/* Live Keyboard-Reactive Desk Buddy Bar (Rendered Above Keyboard Outline) */}
             {(() => {
-              const buddyConfig = state.effect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
+              const buddyConfig = effectiveEffect.suggestionBarConfig ?? DEFAULT_SUGGESTION_BAR_CONFIG;
               const buddyEnabled = buddyConfig.buddyEnabled !== false;
               const allSlots =
                 buddyConfig.buddySlots && buddyConfig.buddySlots.length > 0
@@ -6800,7 +6873,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             {state.settings.showSuggestionBar && activeSubPanel !== 'ai_studio' && activeSubPanel !== 'task_menu' && (() => {
               const sugCfg: SuggestionBarConfig = {
                 ...DEFAULT_SUGGESTION_BAR_CONFIG,
-                ...(state.effect.suggestionBarConfig ?? {}),
+                ...(effectiveEffect.suggestionBarConfig ?? {}),
               };
               const suggestionBarH = Math.max(
                 24,
@@ -9101,13 +9174,13 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                   : effectiveSize.borderKeyGapBottomPx ?? 6
               }px`,
               perspective:
-                state.effect.effect3d && state.effect.effect3d !== 'none'
-                  ? `${state.effect.perspective3dPx ?? 750}px`
+                effectiveEffect.effect3d && effectiveEffect.effect3d !== 'none'
+                  ? `${effectiveEffect.perspective3dPx ?? 750}px`
                   : undefined,
               transform:
-                state.effect.effect3d === 'tilt_perspective'
+                effectiveEffect.effect3d === 'tilt_perspective'
                   ? 'rotateX(10deg)'
-                  : state.effect.effect3d === 'tilted_stadium_3d'
+                  : effectiveEffect.effect3d === 'tilted_stadium_3d'
                   ? 'rotateX(13deg)'
                   : undefined,
               transformStyle: 'preserve-3d',
@@ -9149,8 +9222,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             {effectiveFxTiming.pressEffectEnabled && pressWaveOrigin && (() => {
               const waveFx = pressWaveOrigin.effect;
               const fxColor =
-                state.effect.effectUseCustomColor && state.effect.effectCustomColor
-                  ? state.effect.effectCustomColor
+                effectiveEffect.effectUseCustomColor && effectiveEffect.effectCustomColor
+                  ? effectiveEffect.effectCustomColor
                   : activeTheme.accentColor;
               const fxSize = Math.max(0.6, Math.min(1.8, effectiveFxTiming.effectSize));
               const fxGlow01 = Math.max(0.1, Math.min(1, effectiveFxTiming.effectGlowIntensity / 100));
@@ -9276,24 +9349,24 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
             })()}
 
             {/* Touch / Swipe Trail Overlay */}
-            {state.effect.swipeTrailEnabled && trailPoints.length > 1 && (
+            {effectiveEffect.swipeTrailEnabled && trailPoints.length > 1 && (
               <svg className="absolute inset-0 w-full h-full pointer-events-none z-20">
-                {state.effect.swipeTrailStyle === 'spark_dots' ? (
+                {effectiveEffect.swipeTrailStyle === 'spark_dots' ? (
                   trailPoints.map((pt, idx) => (
                     <circle
                       key={idx}
                       cx={pt.x}
                       cy={pt.y}
                       r={2 + (idx / trailPoints.length) * 3}
-                      fill={state.effect.swipeTrailColor}
+                      fill={effectiveEffect.swipeTrailColor}
                       opacity={(idx + 1) / trailPoints.length}
                     />
                   ))
                 ) : (
                   <polyline
                     fill="none"
-                    stroke={state.effect.swipeTrailColor}
-                    strokeWidth={state.effect.swipeTrailStyle === 'ribbon' ? 6 : 3}
+                    stroke={effectiveEffect.swipeTrailColor}
+                    strokeWidth={effectiveEffect.swipeTrailStyle === 'ribbon' ? 6 : 3}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     opacity={0.75}
@@ -9362,8 +9435,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                       ? burstKeyState!.effect
                       : resolveEffectiveKeyPressEffect(state.effect, activeLayout.id, key.id, key.role);
                     const fxAccentColor =
-                      state.effect.effectUseCustomColor && state.effect.effectCustomColor
-                        ? state.effect.effectCustomColor
+                      effectiveEffect.effectUseCustomColor && effectiveEffect.effectCustomColor
+                        ? effectiveEffect.effectCustomColor
                         : activeTheme.accentColor;
                     const fxGlow01 = Math.max(
                       0.1,
@@ -9372,7 +9445,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     const fxSizeScale = Math.max(0.6, Math.min(1.8, effectiveFxTiming.effectSize));
                     const fxParticleCount = Math.max(
                       1,
-                      Math.min(16, state.effect.effectParticleAmount ?? 8)
+                      Math.min(16, effectiveEffect.effectParticleAmount ?? 8)
                     );
 
                     const hasKeyOverrideBg = Boolean(activeTheme.perKeyStyles?.[key.id]?.backgroundColor);
@@ -9419,8 +9492,8 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     // 3D & Press Animation Classes & Transforms
                     const baseDepth3d =
                       mergedKeyStyle.keyDepth3dPx ??
-                      (state.effect.effect3d && state.effect.effect3d !== 'none'
-                        ? state.effect.depth3dPx ?? 4
+                      (effectiveEffect.effect3d && effectiveEffect.effect3d !== 'none'
+                        ? effectiveEffect.depth3dPx ?? 4
                         : 0);
                     const depth3d =
                       baseDepth3d > 0 ? baseDepth3d : keyShapePatch.extraDepthPx ?? 0;
@@ -9465,37 +9538,37 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     }
 
                     let transform3d = '';
-                    if (state.effect.effect3d === 'isometric_block') {
+                    if (effectiveEffect.effect3d === 'isometric_block') {
                       transform3d = isPressed
                         ? `translate3d(0, ${depth3d}px, 0)`
                         : 'translate3d(0, -1px, 4px)';
-                    } else if (state.effect.effect3d === 'floating_elevate') {
+                    } else if (effectiveEffect.effect3d === 'floating_elevate') {
                       transform3d = isPressed
                         ? 'translate3d(0, 2px, 0) scale(0.96)'
                         : 'translate3d(0, -2px, 12px)';
-                    } else if (state.effect.effect3d === 'flip_card' && isPressed) {
+                    } else if (effectiveEffect.effect3d === 'flip_card' && isPressed) {
                       transform3d = 'rotateY(14deg) scale(0.96)';
-                    } else if (state.effect.effect3d === 'convex_cushion') {
+                    } else if (effectiveEffect.effect3d === 'convex_cushion') {
                       transform3d = isPressed
                         ? 'translate3d(0, 2px, 0) scale(0.95)'
                         : 'translate3d(0, -1px, 5px)';
-                    } else if (state.effect.effect3d === 'concave_dish') {
+                    } else if (effectiveEffect.effect3d === 'concave_dish') {
                       transform3d = isPressed
                         ? 'translate3d(0, 2px, -3px) scale(0.94)'
                         : 'translate3d(0, 0, 0)';
-                    } else if (state.effect.effect3d === 'neon_bevel_3d') {
+                    } else if (effectiveEffect.effect3d === 'neon_bevel_3d') {
                       transform3d = isPressed
                         ? `translate3d(0, ${Math.max(2, depth3d - 1)}px, 0) scale(0.96)`
                         : 'translate3d(0, -1px, 6px)';
-                    } else if (state.effect.effect3d === 'layered_deck_3d') {
+                    } else if (effectiveEffect.effect3d === 'layered_deck_3d') {
                       transform3d = isPressed
                         ? `translate3d(0, ${depth3d}px, 0) scale(0.96)`
                         : 'translate3d(0, -2px, 8px)';
-                    } else if (state.effect.effect3d === 'tilted_stadium_3d') {
+                    } else if (effectiveEffect.effect3d === 'tilted_stadium_3d') {
                       transform3d = isPressed
                         ? `translate3d(0, ${Math.max(2, depth3d)}px, -2px) scale(0.95)`
                         : 'translate3d(0, -1px, 6px)';
-                    } else if (state.effect.effect3d === 'arcade_plunger_3d') {
+                    } else if (effectiveEffect.effect3d === 'arcade_plunger_3d') {
                       transform3d = isPressed
                         ? `translate3d(0, ${Math.max(3, depth3d)}px, 0) scale(0.94)`
                         : 'translate3d(0, -3px, 10px)';
@@ -9530,31 +9603,31 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                     ];
                     if (
                       depth3d > 0 &&
-                      (state.effect.effect3d !== 'none' ||
+                      (effectiveEffect.effect3d !== 'none' ||
                         mergedKeyStyle.keyDepth3dPx ||
                         keyShapePatch.extraDepthPx)
                     ) {
                       const pressedDepth = isPressed ? 1 : depth3d;
-                      if (state.effect.effect3d === 'neon_bevel_3d') {
+                      if (effectiveEffect.effect3d === 'neon_bevel_3d') {
                         boxShadowParts.push(`0 ${pressedDepth}px 0 ${activeTheme.accentColor}cc`);
                         boxShadowParts.push(`0 0 10px ${activeTheme.accentColor}66`);
                         boxShadowParts.push('inset 0 1px 1px rgba(255,255,255,0.38)');
-                      } else if (state.effect.effect3d === 'layered_deck_3d') {
+                      } else if (effectiveEffect.effect3d === 'layered_deck_3d') {
                         boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
                         boxShadowParts.push(`0 ${pressedDepth + 3}px 0 rgba(2,6,23,0.45)`);
-                      } else if (state.effect.effect3d === 'arcade_plunger_3d') {
+                      } else if (effectiveEffect.effect3d === 'arcade_plunger_3d') {
                         boxShadowParts.push(`0 ${pressedDepth + 2}px 0 ${depthColor}`);
                         boxShadowParts.push('inset 0 2px 3px rgba(255,255,255,0.48)');
                       } else {
                         boxShadowParts.push(`0 ${pressedDepth}px 0 ${depthColor}`);
                       }
                     }
-                    if (state.effect.effect3d === 'convex_cushion') {
+                    if (effectiveEffect.effect3d === 'convex_cushion') {
                       boxShadowParts.push(
                         'inset 0 2px 4px rgba(255,255,255,0.42)',
                         'inset 0 -3px 5px rgba(0,0,0,0.24)'
                       );
-                    } else if (state.effect.effect3d === 'concave_dish') {
+                    } else if (effectiveEffect.effect3d === 'concave_dish') {
                       boxShadowParts.push(
                         'inset 0 3px 6px rgba(0,0,0,0.34)',
                         'inset 0 -2px 3px rgba(255,255,255,0.24)'
@@ -9579,18 +9652,18 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
 
                     // Popup Shape Style & Background Image Config
                     const effectivePopupShape = resolveEffectivePopupShape(
-                      state.effect.popupShapeStyle,
+                      effectiveEffect.popupShapeStyle,
                       activeTheme.keyShape,
-                      state.effect.popupEffect
+                      effectiveEffect.popupEffect
                     );
                     const popupCfg = getPopupPresentationConfig(
                       effectivePopupShape,
-                      state.effect.popupColor,
-                      state.effect.popupScale,
+                      effectiveEffect.popupColor,
+                      effectiveEffect.popupScale,
                       activeTheme.accentColor,
-                      Boolean(state.effect.popupImageUrl),
-                      state.effect.popupPosition || 'above',
-                      state.effect.popupOffsetY ?? 0
+                      Boolean(effectiveEffect.popupImageUrl),
+                      effectiveEffect.popupPosition || 'above',
+                      effectiveEffect.popupOffsetY ?? 0
                     );
 
                     return (
@@ -9656,15 +9729,15 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           };
                           return (
                           <div
-                            className={`absolute ${popupCfg.positionClass} z-30 font-bold flex items-center justify-center pointer-events-none transition-transform overflow-visible ${popupCfg.shapeClass} ${getPopupAnimationClass(state.effect.popupAnimation)} animate-talgol-popup-motion-${state.effect.popupMotionPreset ?? 'scale_up'}`}
+                            className={`absolute ${popupCfg.positionClass} z-30 font-bold flex items-center justify-center pointer-events-none transition-transform overflow-visible ${popupCfg.shapeClass} ${getPopupAnimationClass(effectiveEffect.popupAnimation)} animate-talgol-popup-motion-${effectiveEffect.popupMotionPreset ?? 'scale_up'}`}
                             style={popupInlineStyle}
                           >
-                            {state.effect.popupImageUrl && (
+                            {effectiveEffect.popupImageUrl && (
                               <span className="absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-0">
                                 <img
-                                  src={state.effect.popupImageUrl}
+                                  src={effectiveEffect.popupImageUrl}
                                   alt=""
-                                  style={getKeyImageObjectStyle(state.effect.popupImageScale)}
+                                  style={getKeyImageObjectStyle(effectiveEffect.popupImageScale)}
                                   className="w-full h-full pointer-events-none select-none"
                                 />
                               </span>
@@ -9692,7 +9765,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                         <button
                           type="button"
                           data-active-pond-key={
-                            state.effect.spacebarAquarium?.typeKeyPond &&
+                            effectiveEffect.spacebarAquarium?.typeKeyPond &&
                             activePondKeyId === key.id
                               ? 'true'
                               : undefined
@@ -9779,14 +9852,14 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                           )}
 
                           {/* Living Spacebar Water Pond & Swimming Colorful Fish */}
-                          {key.role === 'space' && state.effect.spacebarAquarium?.enabled && (
-                            <SpacebarAquariumLayer config={state.effect.spacebarAquarium} />
+                          {key.role === 'space' && effectiveEffect.spacebarAquarium?.enabled && (
+                            <SpacebarAquariumLayer config={effectiveEffect.spacebarAquarium} />
                           )}
 
                           {/* Type Key Pond (Single active pressed key turns into a live pond) */}
-                          {state.effect.spacebarAquarium?.typeKeyPond &&
+                          {effectiveEffect.spacebarAquarium?.typeKeyPond &&
                             activePondKeyId === key.id &&
-                            !(key.role === 'space' && state.effect.spacebarAquarium?.enabled) && (
+                            !(key.role === 'space' && effectiveEffect.spacebarAquarium?.enabled) && (
                               <span
                                 data-testid="type-key-pond-layer"
                                 className="absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none z-[2]"
@@ -9794,7 +9867,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                               >
                                 <SpacebarAquariumLayer
                                   config={{
-                                    ...state.effect.spacebarAquarium,
+                                    ...effectiveEffect.spacebarAquarium,
                                     enabled: true,
                                     fishCount: 2,
                                   }}
@@ -10006,17 +10079,17 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                                 ) : key.label ? (
                                   <span
                                     className={`truncate ${
-                                      (key.role === 'space' && state.effect.spacebarAquarium?.enabled) ||
-                                      (state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id)
+                                      (key.role === 'space' && effectiveEffect.spacebarAquarium?.enabled) ||
+                                      (effectiveEffect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id)
                                         ? 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] font-bold'
                                         : ''
                                     }`}
                                     style={
-                                      (key.role === 'space' && state.effect.spacebarAquarium?.enabled) ||
-                                      (state.effect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id)
+                                      (key.role === 'space' && effectiveEffect.spacebarAquarium?.enabled) ||
+                                      (effectiveEffect.spacebarAquarium?.typeKeyPond && activePondKeyId === key.id)
                                         ? {
                                             color: getSpacebarAquariumPreset(
-                                              state.effect.spacebarAquarium?.variant
+                                              effectiveEffect.spacebarAquarium?.variant
                                             ).textColor,
                                           }
                                         : undefined
@@ -10035,7 +10108,7 @@ export const LiveKeyboardEmulator: React.FC<LiveKeyboardEmulatorProps> = memo(({
                             effect={keyPressFx}
                             nonce={burstKeyState?.nonce ?? 0}
                             accentColor={fxAccentColor}
-                            useCustomColor={Boolean(state.effect.effectUseCustomColor)}
+                            useCustomColor={Boolean(effectiveEffect.effectUseCustomColor)}
                             glow01={fxGlow01}
                             sizeScale={fxSizeScale}
                             particleCount={fxParticleCount}

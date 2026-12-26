@@ -1161,6 +1161,17 @@ export interface PerLayoutPressEffectConfig {
   animationDurationMs?: number;
 }
 
+export type PerLayoutEffectConfig = Omit<
+  Partial<EffectSettings>,
+  | 'perLayoutEffects'
+  | 'perLayoutPressAnimations'
+  | 'perKeyPressAnimations'
+  | 'perLayoutPerKeyPressAnimations'
+  | 'perLayoutPressEffects'
+  | 'perKeyPressEffects'
+  | 'perLayoutPerKeyPressEffects'
+>;
+
 export interface EffectSettings {
   pressEffectEnabled?: boolean;
   pressEffect: PressEffectType;
@@ -1184,6 +1195,7 @@ export interface EffectSettings {
   topShapeMatrixRadiusPx?: number;
   toolbarOutline?: ToolbarOutlineConfig;
   pressAnimation?: PressAnimationType;
+  perLayoutEffects?: Record<string, PerLayoutEffectConfig>;
   perLayoutPressAnimations?: Record<string, PressAnimationType>;
   perKeyPressAnimations?: Record<string, PressAnimationType>;
   perLayoutPerKeyPressAnimations?: Record<string, Record<string, PressAnimationType>>;
@@ -1193,6 +1205,7 @@ export interface EffectSettings {
   effect3d?: Effect3DType;
   depth3dPx?: number;
   perspective3dPx?: number;
+  popupEnabled?: boolean;
   popupEffect: PopupEffectType;
   popupShapeStyle?: PopupShapeStyle;
   popupAnimation?: PopupAnimationType;

@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { getFirstInstallTalGolState, mergeWithDefaults } from './storage';
 import { getEffectiveSuggestionToolOrder } from './layoutStudioLogic';
-import { DEFAULT_SUGGESTION_TOOL_ORDER } from '../data/defaultData';
+import { DEFAULT_NUMPAD_LAYOUT, DEFAULT_SUGGESTION_TOOL_ORDER } from '../data/defaultData';
 
 describe('Suggestion Bar icon order persistence & first-install backup preset', () => {
   it('preserves reordered default and custom Suggestion Bar tools across mergeWithDefaults', () => {
@@ -125,5 +127,32 @@ describe('Suggestion Bar icon order persistence & first-install backup preset', 
       },
     });
     assert.equal(merged.effect.suggestionBarConfig?.colorfulIcons, false);
+  });
+
+  it('uses the updated 5-row Nampad layout from layout_Nampad_062eed63.json in defaults and first-install backup', () => {
+    const raw = JSON.parse(
+      readFileSync(join(process.cwd(), 'public/assets/aistudio/layout_Nampad_062eed63.json'), 'utf8')
+    ) as { layout: { name: string; rows: Array<{ keys: Array<{ label: string; tapAction?: string }> }> } };
+
+    assert.equal(DEFAULT_NUMPAD_LAYOUT.name, raw.layout.name);
+    assert.equal(DEFAULT_NUMPAD_LAYOUT.rows.length, raw.layout.rows.length);
+    assert.equal(
+      DEFAULT_NUMPAD_LAYOUT.rows[4]?.keys.some((k) => k.tapAction === 'Open numpad 2'),
+      true
+    );
+
+    const fresh = getFirstInstallTalGolState();
+    const freshNumpad = fresh.layouts.find((l) => l.id === fresh.settings.defaultLayouts.numpad);
+    assert.ok(freshNumpad, 'First-install numpad layout should exist');
+    assert.equal(freshNumpad.name, raw.layout.name);
+    assert.equal(freshNumpad.rows.length, raw.layout.rows.length);
+    assert.deepEqual(
+      freshNumpad.rows.map((r) => r.keys.map((k) => k.label)),
+      raw.layout.rows.map((r) => r.keys.map((k) => k.label))
+    );
+    assert.equal(
+      freshNumpad.rows[4]?.keys.some((k) => k.tapAction === 'Open numpad 2'),
+      true
+    );
   });
 });

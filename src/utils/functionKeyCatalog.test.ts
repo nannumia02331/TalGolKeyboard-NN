@@ -4,10 +4,11 @@ import {
   findFunctionKeyPresetById,
   formatLongPressActionLabel,
   getLongPressActionGroup,
+  inferFunctionKeyPresetId,
   LONG_PRESS_ACTION_META,
   STUDIO_FUNCTION_KEYS,
 } from '../data/functionKeyCatalog';
-import { LONG_PRESS_ACTIONS } from '../types/keyboard';
+import { KeyboardKey, LONG_PRESS_ACTIONS } from '../types/keyboard';
 
 test('every LongPressAction has a concise single-line label and thematic group', () => {
   assert.ok(LONG_PRESS_ACTIONS.includes('Cursor move line start'));
@@ -70,4 +71,33 @@ test('findFunctionKeyPresetById resolves both studio actions and legacy alias ID
   assert.equal(findFunctionKeyPresetById('shift')?.group, 'Basic');
   assert.equal(findFunctionKeyPresetById('space')?.title, 'Spacebar');
   assert.equal(findFunctionKeyPresetById('space')?.group, 'Basic');
+});
+
+test('inferFunctionKeyPresetId resolves numpad2 and symbol2 keys via tapAction before generic role fallback', () => {
+  const numpad2Key: KeyboardKey = {
+    id: 'k-np2',
+    label: '১২৩',
+    role: 'numpad',
+    tapAction: 'Open numpad 2',
+    width: 1.2,
+    singlePress: '',
+    doublePress: '',
+    triplePress: '',
+    shiftOutput: '',
+    longPressAction: 'None',
+  };
+  const symbol2Key: KeyboardKey = {
+    id: 'k-sym2',
+    label: '=\\<',
+    role: 'symbol',
+    tapAction: 'Open symbol 2',
+    width: 1.2,
+    singlePress: '',
+    doublePress: '',
+    triplePress: '',
+    shiftOutput: '',
+    longPressAction: 'None',
+  };
+  assert.equal(inferFunctionKeyPresetId(numpad2Key), 'numpad2_toggle');
+  assert.equal(inferFunctionKeyPresetId(symbol2Key), 'symbol2_toggle');
 });

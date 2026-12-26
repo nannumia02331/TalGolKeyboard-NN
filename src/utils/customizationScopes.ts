@@ -1,6 +1,7 @@
 import {
   EffectSettings,
   KeyboardKey,
+  PerLayoutEffectConfig,
   PerLayoutPressEffectConfig,
   PressAnimationType,
   PressEffectType,
@@ -534,3 +535,121 @@ export function clearKeyPressEffectOverride(
     },
   };
 }
+
+export function resolveLayoutEffectSettings(
+  effect: EffectSettings,
+  layoutId: string
+): EffectSettings {
+  const override = effect.perLayoutEffects?.[layoutId];
+  const pressCfg = effect.perLayoutPressEffects?.[layoutId];
+  const pressAnim = effect.perLayoutPressAnimations?.[layoutId];
+
+  if (!override && !pressCfg && !pressAnim) {
+    return effect;
+  }
+
+  return {
+    ...effect,
+    ...(override ?? {}),
+    ...(pressCfg ?? {}),
+    ...(pressAnim ? { pressAnimation: pressAnim } : {}),
+    toolbarOutline:
+      override?.toolbarOutline || effect.toolbarOutline
+        ? ({
+            ...(effect.toolbarOutline ?? {}),
+            ...(override?.toolbarOutline ?? {}),
+          } as EffectSettings['toolbarOutline'])
+        : undefined,
+    suggestionBarConfig:
+      override?.suggestionBarConfig || effect.suggestionBarConfig
+        ? ({
+            ...(effect.suggestionBarConfig ?? {}),
+            ...(override?.suggestionBarConfig ?? {}),
+          } as EffectSettings['suggestionBarConfig'])
+        : undefined,
+    pandoraAnimated:
+      override?.pandoraAnimated || effect.pandoraAnimated
+        ? ({
+            ...(effect.pandoraAnimated ?? {}),
+            ...(override?.pandoraAnimated ?? {}),
+          } as EffectSettings['pandoraAnimated'])
+        : undefined,
+    spacebarMelody:
+      override?.spacebarMelody || effect.spacebarMelody
+        ? ({
+            ...(effect.spacebarMelody ?? {}),
+            ...(override?.spacebarMelody ?? {}),
+          } as EffectSettings['spacebarMelody'])
+        : undefined,
+    keyHopTrail:
+      override?.keyHopTrail || effect.keyHopTrail
+        ? ({
+            ...(effect.keyHopTrail ?? {}),
+            ...(override?.keyHopTrail ?? {}),
+          } as EffectSettings['keyHopTrail'])
+        : undefined,
+    spacebarAquarium:
+      override?.spacebarAquarium || effect.spacebarAquarium
+        ? ({
+            ...(effect.spacebarAquarium ?? {}),
+            ...(override?.spacebarAquarium ?? {}),
+          } as EffectSettings['spacebarAquarium'])
+        : undefined,
+    keyboardSceneEffects:
+      override?.keyboardSceneEffects || effect.keyboardSceneEffects
+        ? ({
+            ...(effect.keyboardSceneEffects ?? {}),
+            ...(override?.keyboardSceneEffects ?? {}),
+          } as EffectSettings['keyboardSceneEffects'])
+        : undefined,
+  };
+}
+
+export function updateScopedEffectSettings(
+  prev: TalGolState,
+  scope: CustomizationLayoutScope,
+  layoutId: string,
+  patch: Partial<PerLayoutEffectConfig>
+): TalGolState {
+  const eff = prev.effect;
+  if (scope === 'all') {
+    const patchKeys = Object.keys(patch) as Array<keyof PerLayoutEffectConfig>;
+    let nextPerLayoutEffects = eff.perLayoutEffects;
+    if (nextPerLayoutEffects) {
+      const cleaned: Record<string, PerLayoutEffectConfig> = {};
+      for (const [lid, entry] of Object.entries(nextPerLayoutEffects)) {
+        const copy = { ...entry };
+        for (const k of patchKeys) {
+          delete copy[k];
+        }
+        if (Object.keys(copy).length > 0) {
+          cleaned[lid] = copy;
+        }
+      }
+      nextPerLayoutEffects = cleaned;
+    }
+    return {
+      ...prev,
+      effect: {
+        ...eff,
+        ...patch,
+        perLayoutEffects: nextPerLayoutEffects,
+      },
+    };
+  }
+
+  return {
+    ...prev,
+    effect: {
+      ...eff,
+      perLayoutEffects: {
+        ...(eff.perLayoutEffects ?? {}),
+        [layoutId]: {
+          ...(eff.perLayoutEffects?.[layoutId] ?? {}),
+          ...patch,
+        },
+      },
+    },
+  };
+}
+

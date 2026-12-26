@@ -78,6 +78,7 @@ import {
   saveAsThemeWithScope,
 } from '../../utils/themeLayoutTargeting';
 import { resolveLayoutTypeOption } from '../../utils/layoutStudioLogic';
+import { SelectSingleLayoutModal } from '../ui/SelectLayoutsToSwitchModal';
 
 interface ThemeEditorStudioTabProps {
   state: TalGolState;
@@ -228,6 +229,7 @@ export const ThemeEditorStudioTab: React.FC<ThemeEditorStudioTabProps> = ({
   const [pendingImportTheme, setPendingImportTheme] = useState<KeyboardTheme | null>(null);
   const [isSaveAsDialogOpen, setIsSaveAsDialogOpen] = useState(false);
   const [isApplyDialogOpen, setIsApplyDialogOpen] = useState(false);
+  const [showTargetLayoutModal, setShowTargetLayoutModal] = useState(false);
 
   const bgFileRef = useRef<HTMLInputElement | null>(null);
   const keyImgRef = useRef<HTMLInputElement | null>(null);
@@ -1119,42 +1121,50 @@ export const ThemeEditorStudioTab: React.FC<ThemeEditorStudioTabProps> = ({
 
         {/* Layout Selection for Per-Layout Theme Editing (Existing Layouts) */}
         <div className={`${GLASS_SUBCARD} p-2.5`}>
-          <label className="block">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-[11px] font-bold text-slate-800">
-                Target Layout Selection
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-200 tabular-nums">
-                Existing Layouts ({state.layouts.length})
-              </span>
-            </div>
-            <select
-              value={activeLayout.id}
-              onChange={(e) => {
-                const id = e.target.value;
-                onSelectPreviewLayout(id);
-                if (selectedLayoutKey !== 'default') {
-                  setSelectedLayoutKey(id);
-                }
-              }}
-              className={`${themeInput('emerald')} font-semibold`}
-            >
-              {state.layouts.map((lay) => {
-                const typeOpt = resolveLayoutTypeOption(lay);
-                const langLabel =
-                  lay.languageTag === 'bn'
-                    ? 'বাংলা'
-                    : lay.languageTag === 'en'
-                    ? 'English'
-                    : 'Universal';
-                return (
-                  <option key={lay.id} value={lay.id}>
-                    {lay.name} ({typeOpt.label} · {langLabel})
-                  </option>
-                );
-              })}
-            </select>
-          </label>
+          {(() => {
+            const activeTypeOpt = resolveLayoutTypeOption(activeLayout);
+            return (
+              <button
+                type="button"
+                data-testid="theme-target-layout-btn"
+                onClick={() => setShowTargetLayoutModal(true)}
+                className="group relative overflow-hidden w-full min-h-[34px] px-2.5 py-1.5 rounded-xl border-2 border-emerald-300 bg-white hover:bg-emerald-50/70 active:scale-[0.995] transition-colors inline-flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 shrink-0 shadow-xs" />
+                  <span className="text-xs sm:text-sm font-extrabold text-slate-900">
+                    Target Layout Selection
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 min-w-0 max-w-[60%]">
+                  <span className="text-xs font-extrabold text-emerald-900 truncate">
+                    {activeLayout.name}
+                  </span>
+                  <span className={`hidden sm:inline-block text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${activeTypeOpt.badgeClass}`}>
+                    {activeTypeOpt.label}
+                  </span>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-200 tabular-nums shrink-0">
+                    {state.layouts.length}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-emerald-700 shrink-0 group-hover:translate-y-0.5 transition-transform" />
+                </span>
+              </button>
+            );
+          })()}
+          <SelectSingleLayoutModal
+            open={showTargetLayoutModal}
+            layouts={state.layouts}
+            selectedId={activeLayout.id}
+            title="Target Layout Selection"
+            testId="theme-target-layout-modal"
+            onClose={() => setShowTargetLayoutModal(false)}
+            onSelect={(id) => {
+              onSelectPreviewLayout(id);
+              if (selectedLayoutKey !== 'default') {
+                setSelectedLayoutKey(id);
+              }
+            }}
+          />
         </div>
 
         {/* Active / Imported Theme Header + Interactive Theme Selector + Action Buttons */}

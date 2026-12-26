@@ -1,0 +1,521 @@
+{
+  "type": "talgol-layout-studio-backup",
+  "exportedAt": "2026-12-26T06:49:03.787Z",
+  "folder": "TalGol/backup/layout",
+  "layout": {
+    "id": "layout-imp-1798260659841-6wns",
+    "name": "Nampad",
+    "category": "numpad",
+    "languageTag": "universal",
+    "isBuiltIn": false,
+    "rows": [
+      {
+        "id": "num-r2",
+        "keys": [
+          {
+            "id": "num-4",
+            "label": "(",
+            "role": "char",
+            "singlePress": "(",
+            "doublePress": "{",
+            "triplePress": "[",
+            "shiftOutput": "$",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 0.4,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "shiftLabel": "("
+          },
+          {
+            "id": "k-1797297790530",
+            "label": ")",
+            "shiftLabel": ")",
+            "role": "char",
+            "singlePress": ")",
+            "doublePress": "}",
+            "triplePress": "]",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4
+          },
+          {
+            "id": "dup-1798262231825-r37",
+            "label": "1",
+            "shiftLabel": "১",
+            "role": "char",
+            "singlePress": "1",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "behavior": {
+              "beforeNextCharRules": []
+            },
+            "marginLeft": 3
+          },
+          {
+            "id": "dup-1798262233101-9dd",
+            "label": "2",
+            "shiftLabel": "২",
+            "role": "char",
+            "singlePress": "2",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "behavior": {
+              "beforeNextCharRules": []
+            },
+            "marginLeft": 3
+          },
+          {
+            "id": "dup-1798262233784-hiz",
+            "label": "3",
+            "shiftLabel": "৩",
+            "role": "char",
+            "singlePress": "3",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "behavior": {
+              "beforeNextCharRules": []
+            },
+            "marginLeft": 3,
+            "marginRight": 3
+          },
+          {
+            "id": "k-1797297748518",
+            "label": "/",
+            "shiftLabel": "/",
+            "role": "char",
+            "singlePress": "/",
+            "doublePress": "%",
+            "triplePress": "",
+            "shiftOutput": "A",
+            "longPressAction": "None",
+            "width": 0.4
+          },
+          {
+            "id": "dup-1797297838962-j0u",
+            "label": "\\",
+            "shiftLabel": "\\",
+            "role": "char",
+            "singlePress": "\\",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4
+          }
+        ],
+        "heightPx": 45,
+        "horizontalGap": 1,
+        "verticalGap": 4
+      },
+      {
+        "id": "row-1797297790530",
+        "heightPx": 45,
+        "keys": [
+          {
+            "id": "dup-1798258929625-ml9",
+            "label": "@",
+            "shiftLabel": "@",
+            "role": "char",
+            "singlePress": "@",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4,
+            "behavior": {
+              "longPressByState": {
+                "normal_base": {
+                  "keepOutput": "",
+                  "replacePrevOutput": "",
+                  "action": "None"
+                }
+              },
+              "longPressKeepOutput": ""
+            },
+            "longPressOutput": ""
+          },
+          {
+            "id": "dup-1798259955785-i79",
+            "label": "#",
+            "shiftLabel": "#",
+            "role": "char",
+            "singlePress": "#",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4,
+            "behavior": {
+              "longPressByState": {
+                "normal_base": {
+                  "keepOutput": "",
+                  "replacePrevOutput": "",
+                  "action": "None"
+                }
+              },
+              "longPressKeepOutput": ""
+            },
+            "longPressOutput": ""
+          },
+          {
+            "id": "dup-1797297836322-pys",
+            "label": "4",
+            "shiftLabel": "৪",
+            "role": "char",
+            "singlePress": "4",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "behavior": {
+              "beforeNextCharRules": []
+            },
+            "marginLeft": 3,
+            "marginRight": 3
+          },
+          {
+            "id": "dup-1797297837563-k9j",
+            "label": "5",
+            "shiftLabel": "৫",
+            "role": "char",
+            "singlePress": "5",
+            "doublePress": "৫",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "marginRight": 3
+          },
+          {
+            "id": "dup-1797297838345-pj2",
+            "label": "6",
+            "shiftLabel": "৬",
+            "role": "char",
+            "singlePress": "6",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 1,
+            "marginRight": 3
+          },
+          {
+            "id": "num-2",
+            "label": "+",
+            "role": "char",
+            "singlePress": "+",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "@",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 0.4,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "shiftLabel": "+"
+          },
+          {
+            "id": "num-3",
+            "label": "-",
+            "role": "char",
+            "singlePress": "-",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "#",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 0.4,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "shiftLabel": "-"
+          }
+        ],
+        "horizontalGap": 1,
+        "verticalGap": 4
+      },
+      {
+        "id": "num-r3",
+        "keys": [
+          {
+            "id": "dup-1798260238056-0dm",
+            "label": "✓",
+            "shiftLabel": "✓",
+            "role": "char",
+            "singlePress": "✓",
+            "doublePress": "✘",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4
+          },
+          {
+            "id": "dup-1798259021687-g0l",
+            "label": "%",
+            "shiftLabel": "%",
+            "role": "char",
+            "singlePress": "%",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "X",
+            "longPressAction": "None",
+            "width": 0.4
+          },
+          {
+            "id": "num-7",
+            "label": "7",
+            "role": "char",
+            "singlePress": "7",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "&",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 3,
+            "marginRight": 3,
+            "shiftLabel": "৭"
+          },
+          {
+            "id": "num-8",
+            "label": "8",
+            "role": "char",
+            "singlePress": "8",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "*",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 0,
+            "marginRight": 3,
+            "shiftLabel": "৮"
+          },
+          {
+            "id": "num-9",
+            "label": "9",
+            "role": "char",
+            "singlePress": "9",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "(",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 0,
+            "marginRight": 3,
+            "shiftLabel": "৯"
+          },
+          {
+            "id": "num-1",
+            "label": "*",
+            "role": "char",
+            "singlePress": "*",
+            "doublePress": "×",
+            "triplePress": "",
+            "shiftOutput": "!",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 0.4,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "shiftLabel": "*"
+          },
+          {
+            "id": "k-1797297626406",
+            "label": "÷",
+            "shiftLabel": "÷",
+            "role": "char",
+            "singlePress": "÷",
+            "doublePress": "∴",
+            "triplePress": "∵",
+            "shiftOutput": "A",
+            "longPressAction": "None",
+            "width": 0.4
+          }
+        ],
+        "horizontalGap": 1,
+        "verticalGap": 4
+      },
+      {
+        "id": "num-r4",
+        "keys": [
+          {
+            "id": "fn-1797297920662",
+            "label": "⇧",
+            "role": "shift",
+            "functionKeyId": "shift",
+            "singlePress": "",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "",
+            "tapAction": "None",
+            "longPressAction": "None",
+            "width": 0.8,
+            "iconFormat": "svg"
+          },
+          {
+            "id": "num-minus",
+            "label": "<>",
+            "role": "char",
+            "singlePress": "<",
+            "doublePress": ">",
+            "triplePress": "",
+            "shiftOutput": "_",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 3,
+            "marginRight": 3,
+            "shiftLabel": "<>"
+          },
+          {
+            "id": "num-0",
+            "label": "0",
+            "role": "char",
+            "singlePress": "0",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": ")",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 0,
+            "marginRight": 3,
+            "shiftLabel": "০"
+          },
+          {
+            "id": "dup-1798260348928-lq3",
+            "label": "=",
+            "role": "char",
+            "singlePress": "=",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "_",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1,
+            "marginLeft": 0,
+            "marginRight": 3,
+            "shiftLabel": "="
+          },
+          {
+            "id": "num-bs",
+            "label": "⌫",
+            "role": "backspace",
+            "singlePress": "",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "",
+            "longPressAction": "delete all",
+            "longPressOutput": "",
+            "width": 0.8,
+            "marginLeft": 0,
+            "marginRight": 0
+          }
+        ],
+        "horizontalGap": 1,
+        "verticalGap": 4
+      },
+      {
+        "id": "row-1798258904346",
+        "heightPx": 47,
+        "keys": [
+          {
+            "id": "num-back",
+            "label": "",
+            "role": "lang",
+            "singlePress": "",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "",
+            "longPressAction": "Open layout picker",
+            "longPressOutput": "",
+            "width": 1.1,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "iconFormat": "svg",
+            "iconStyleId": "svg_minimal",
+            "iconName": "globe"
+          },
+          {
+            "id": "fn-1798260450553",
+            "label": "",
+            "role": "numpad",
+            "functionKeyId": "numpad2_toggle",
+            "singlePress": "",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "",
+            "tapAction": "Open numpad 2",
+            "longPressAction": "Open numpad 2",
+            "width": 1.2,
+            "iconName": "numpad2",
+            "iconFormat": "svg",
+            "iconStyleId": "svg_minimal"
+          },
+          {
+            "id": "fn-1798259380793",
+            "label": "",
+            "role": "space",
+            "functionKeyId": "space",
+            "singlePress": "",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "",
+            "tapAction": "Spacebar",
+            "longPressAction": "IME picker",
+            "width": 3,
+            "iconName": "space",
+            "iconFormat": "svg",
+            "iconStyleId": "svg_minimal"
+          },
+          {
+            "id": "num-dot",
+            "label": ".",
+            "role": "char",
+            "singlePress": ".",
+            "doublePress": ",",
+            "triplePress": "?",
+            "shiftOutput": ".",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 0.85,
+            "marginLeft": 0,
+            "marginRight": 0
+          },
+          {
+            "id": "num-enter",
+            "label": "",
+            "role": "enter",
+            "singlePress": "\n",
+            "doublePress": "",
+            "triplePress": "",
+            "shiftOutput": "\n",
+            "longPressAction": "None",
+            "longPressOutput": "",
+            "width": 1.1,
+            "marginLeft": 0,
+            "marginRight": 0,
+            "iconFormat": "svg",
+            "iconStyleId": "svg_minimal",
+            "iconName": "enter"
+          }
+        ],
+        "horizontalGap": 1,
+        "verticalGap": 4
+      }
+    ],
+    "subCategory": "numpad"
+  }
+}

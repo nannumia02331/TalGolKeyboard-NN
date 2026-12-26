@@ -7,9 +7,11 @@ import {
   clearKeyPressEffectOverride,
   resolveEffectiveKeyPressEffect,
   resolveKeyPressAnimation,
+  resolveLayoutEffectSettings,
   resolveLayoutEffectTiming,
   resolveLayoutSizeSettings,
   resolveLayoutSoundSettings,
+  updateScopedEffectSettings,
   updateScopedPressAnimation,
   updateScopedPressEffect,
   updateScopedPressEffectConfig,
@@ -112,4 +114,48 @@ test('key press effects support all/single layout and all/selected key with per-
 
   state = clearKeyPressEffectOverride(state, 'single', l1, keyB);
   assert.equal(resolveEffectiveKeyPressEffect(state.effect, l1, keyB, 'char'), 'fire_touch');
+});
+
+test('single layout effect edits isolate per-layout overrides while all-layouts clears overridden keys', () => {
+  const l1 = 'layout-bn-talgol';
+  const l2 = 'layout-en-qwerty';
+
+  let state = updateScopedEffectSettings(INITIAL_TALGOL_STATE, 'single', l1, {
+    keyboardTopShape: 'pill_gap',
+    effect3d: 'none',
+    popupEnabled: false,
+    spacebarAquarium: {
+      ...(INITIAL_TALGOL_STATE.effect.spacebarAquarium ?? {
+        enabled: false,
+        variant: 'galaxy_nebula',
+        fishCount: 5,
+        jumpOnSpace: false,
+        together: false,
+        typeKeyPond: false,
+        size: 1.3,
+      }),
+      enabled: true,
+      fishCount: 9,
+    },
+  });
+
+  const eff1 = resolveLayoutEffectSettings(state.effect, l1);
+  const eff2 = resolveLayoutEffectSettings(state.effect, l2);
+
+  assert.equal(eff1.keyboardTopShape, 'pill_gap');
+  assert.equal(eff1.effect3d, 'none');
+  assert.equal(eff1.popupEnabled, false);
+  assert.equal(eff1.spacebarAquarium?.enabled, true);
+  assert.equal(eff1.spacebarAquarium?.fishCount, 9);
+
+  assert.equal(eff2.keyboardTopShape, INITIAL_TALGOL_STATE.effect.keyboardTopShape);
+  assert.equal(eff2.effect3d, INITIAL_TALGOL_STATE.effect.effect3d);
+  assert.notEqual(eff2.popupEnabled, false);
+  assert.notEqual(eff2.spacebarAquarium?.fishCount, 9);
+
+  // Global update on keyboardTopShape clears per-layout keyboardTopShape override without wiping unrelated overrides
+  state = updateScopedEffectSettings(state, 'all', l1, { keyboardTopShape: 'crown_arch' });
+  assert.equal(resolveLayoutEffectSettings(state.effect, l1).keyboardTopShape, 'crown_arch');
+  assert.equal(resolveLayoutEffectSettings(state.effect, l2).keyboardTopShape, 'crown_arch');
+  assert.equal(resolveLayoutEffectSettings(state.effect, l1).effect3d, 'none');
 });

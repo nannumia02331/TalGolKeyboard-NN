@@ -411,6 +411,7 @@ export function mergeWithDefaults(partial: Partial<TalGolState>): TalGolState {
       },
       spacebarAquarium: mergeSpacebarAquariumConfig(partial.effect?.spacebarAquarium),
       keyboardSceneEffects: mergeKeyboardSceneEffectsConfig(partial.effect?.keyboardSceneEffects),
+      perLayoutEffects: partial.effect?.perLayoutEffects ?? {},
       perLayoutPressAnimations: partial.effect?.perLayoutPressAnimations ?? {},
       perKeyPressAnimations: partial.effect?.perKeyPressAnimations ?? {},
       perLayoutPerKeyPressAnimations: partial.effect?.perLayoutPerKeyPressAnimations ?? {},

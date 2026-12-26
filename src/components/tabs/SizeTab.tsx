@@ -37,6 +37,8 @@ import {
 } from '../../utils/soundEngine';
 import { fileToDataUrl } from '../../utils/storage';
 import { PaddingSettingsSection } from './PaddingSettingsSection';
+import { resolveLayoutTypeOption } from '../../utils/layoutStudioLogic';
+import { SelectSingleLayoutModal } from '../ui/SelectLayoutsToSwitchModal';
 
 interface SizeTabProps {
   state: TalGolState;
@@ -196,6 +198,7 @@ export const SizeTab: React.FC<SizeTabProps> = ({
   const [soundSelectedKeyId, setSoundSelectedKeyId] = useState<string>(
     layout.rows[0]?.keys[0]?.id || ''
   );
+  const [showLayoutPickerModal, setShowLayoutPickerModal] = useState(false);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeKeyId = selectedKeyId || localKeyId;
@@ -472,31 +475,51 @@ export const SizeTab: React.FC<SizeTabProps> = ({
           </div>
         </div>
 
-        {sizeScope === 'single' && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-            <label
-              htmlFor="size-single-layout-select"
-              className="text-xs font-semibold text-slate-700 shrink-0"
-            >
-              Select Layout:
-            </label>
-            <select
-              id="size-single-layout-select"
-              value={layout.id}
-              onChange={(e) => {
-                setScopedLayoutId(e.target.value);
-                onSelectPreviewLayout?.(e.target.value);
-              }}
-              className="flex-1 min-w-[200px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900"
-            >
-              {state.layouts.map((lay) => (
-                <option key={lay.id} value={lay.id}>
-                  {lay.name} ({lay.category})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        {sizeScope === 'single' && (() => {
+          const layTypeOpt = resolveLayoutTypeOption(layout);
+          return (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <span className="text-xs font-semibold text-slate-700 shrink-0">
+                Select Layout:
+              </span>
+              <button
+                type="button"
+                id="size-single-layout-select"
+                data-testid="size-single-layout-btn"
+                onClick={() => setShowLayoutPickerModal(true)}
+                className="group flex-1 min-w-[200px] min-h-[34px] px-2.5 py-1.5 rounded-xl border-2 border-sky-300 bg-white hover:bg-sky-50/70 active:scale-[0.995] transition-colors inline-flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 shrink-0 shadow-xs" />
+                  <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                    {layout.name}
+                  </span>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${layTypeOpt.badgeClass}`}>
+                    {layTypeOpt.label}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-200 tabular-nums">
+                    {state.layouts.length}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-sky-600 group-hover:translate-y-0.5 transition-transform" />
+                </span>
+              </button>
+              <SelectSingleLayoutModal
+                open={showLayoutPickerModal}
+                layouts={state.layouts}
+                selectedId={layout.id}
+                title="Select Layout"
+                testId="size-select-layout-modal"
+                onClose={() => setShowLayoutPickerModal(false)}
+                onSelect={(id) => {
+                  setScopedLayoutId(id);
+                  onSelectPreviewLayout?.(id);
+                }}
+              />
+            </div>
+          );
+        })()}
       </div>
 
       {/* Core Dimension Sliders with Direct Numeric Input */}
