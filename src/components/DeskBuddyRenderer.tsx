@@ -68,11 +68,11 @@ export const DESK_BUDDY_CATALOG: DeskBuddyCatalogItem[] = [
 ];
 
 export const REALISTIC_BUDDY_IMAGE_MAP: Record<NormalizedBuddyKind, string> = {
-  talgol_photo_boy: '/assets/images/buddy_talgol_boy.png',
-  talgol_3d_boy: '/assets/images/buddy_new_boy_2.png',
-  gamer_boy_rgb: '/assets/images/buddy_gamer_boy.png',
-  gamer_girl_rgb: '/assets/images/buddy_gamer_girl.png',
-  gamer_cat_rgb: '/assets/images/buddy_gamer_cat.png',
+  talgol_photo_boy: '/assets/images/buddy_talgol_boy.webp',
+  talgol_3d_boy: '/assets/images/buddy_new_boy_2.webp',
+  gamer_boy_rgb: '/assets/images/buddy_gamer_boy.webp',
+  gamer_girl_rgb: '/assets/images/buddy_gamer_girl.webp',
+  gamer_cat_rgb: '/assets/images/buddy_gamer_cat.webp',
 };
 
 export interface DeskBuddyActivityMeta {

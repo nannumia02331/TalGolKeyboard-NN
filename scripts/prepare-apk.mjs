@@ -25,4 +25,9 @@ fs.rmSync(androidPublicAssetsDir, { recursive: true, force: true });
 fs.mkdirSync(androidPublicAssetsDir, { recursive: true });
 fs.cpSync(distDir, androidPublicAssetsDir, { recursive: true, force: true });
 
+const unusedUploadsDir = path.join(androidPublicAssetsDir, 'assets', 'aistudio');
+if (fs.existsSync(unusedUploadsDir)) {
+  fs.rmSync(unusedUploadsDir, { recursive: true, force: true });
+}
+
 console.log(`Synced TalGol web bundle -> ${path.relative(rootDir, androidPublicAssetsDir)}`);

@@ -49,10 +49,6 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
-
-    androidResources {
-        noCompress 'db', 'wasm'
-    }
 }
 
 dependencies {

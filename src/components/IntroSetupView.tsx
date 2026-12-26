@@ -124,7 +124,7 @@ export const IntroSetupView: React.FC<IntroSetupViewProps> = ({
               aria-hidden="true"
             />
             <img
-              src="/assets/images/opening_hero_boy.png"
+              src="/assets/images/opening_hero_boy.webp"
               alt="TalGol Keyboard Studio"
               referrerPolicy="no-referrer"
               className="relative z-10 w-full max-w-[390px] h-auto object-contain drop-shadow-[0_12px_22px_rgba(2,6,23,0.6)] select-none"
